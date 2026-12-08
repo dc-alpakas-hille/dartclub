@@ -129,7 +129,7 @@ function setupView() {
     html`<button class=${c[k] === v ? 'on' : ''} @click=${() => { c[k] = v; rerender(); }}>${l}</button>`)}</div>`;
   const opts: Record<GameType, TemplateResult> = {
     x01: html`<div><label>Startpunkte</label>${seg('start', [[301, '301'], [501, '501'], [701, '701'], [1001, '1001'], [1501, '1501'], [2001, '2001']])}</div>
-      <div><label>Legs zum Sieg</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [5, '5']])}</div>
+      <div><label>Legs zum Sieg</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, '7'], [9, '9'], [11, '11'], [13, '13']])}</div>
       <div><label>Finish</label>${seg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>`,
     cri: html`<div><label>Rundenlimit</label>${seg('rounds', [[10, '10'], [20, '20'], [99, 'ohne']])}</div>`,
     atc: html`<div><label>Zielfelder</label>${seg('v', [['S', 'Ganzes Segment'], ['D', 'Nur Doppel'], ['T', 'Nur Triple']])}</div>`,
