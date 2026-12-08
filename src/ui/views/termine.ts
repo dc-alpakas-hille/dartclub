@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
+  S, canManage, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
 } from '../../data/store';
 import { MONTHS, WD, dShort, hm, uuid, ymd } from '../../lib/util';
 import { U, choose, confirm, pinPad, rerender, toast } from '../core';
@@ -20,6 +20,22 @@ async function rsvpOnDevice(m: Match) {
     const r = await setRsvpWithPin(m.id, pid, st === 'x' ? null : (st as Rsvp), pin);
     toast(r === 'ok' ? 'Gespeichert' : 'PIN falsch');
   } catch (e) { toast((e as Error).message); }
+}
+
+const STATUS: Record<Rsvp, string> = { y: 'Zugesagt', m: 'Vielleicht', n: 'Abgesagt' };
+
+/** Kapitän/Admin: Antwort und Aufstellung für einen Spieler setzen */
+async function managePlayer(m: Match, pid: string) {
+  const k = m.id + '|' + pid, cur = S.rsvps[k], up = !!S.lineup[k];
+  const v = await choose(player(pid)!.name, cur ? 'Antwort: ' + STATUS[cur] : 'Noch keine Antwort', [
+    { v: 'L', l: up ? 'Nicht mehr aufstellen' : 'Aufstellen', cls: up ? '' : 'pri' },
+    ...(['y', 'm', 'n'] as Rsvp[]).filter(s => s !== cur).map(s => ({ v: s, l: 'Als „' + STATUS[s] + '“ eintragen' })),
+    ...(cur ? [{ v: 'x', l: 'Antwort löschen' }] : []),
+  ], true);
+  if (!v) return;
+  if (v === 'L') setLineup(m.id, pid, !up);
+  else setRsvp(m.id, pid, v === 'x' ? null : (v as Rsvp));
+  rerender();
 }
 
 function matchForm() {
@@ -64,6 +80,8 @@ export function termineView() {
       const c = (s: Rsvp) => roster.filter(p => st(p.id) === s).length;
       const y = c('y'), mb = c('m'), n = c('n'), o = roster.length - y - mb - n, need = t?.need ?? 4;
       const mine = m && m.teams.includes(x.teamId) ? st(m.id) ?? null : undefined;
+      const cap = canManage(x.teamId), up = roster.filter(p => S.lineup?.[x.id + '|' + p.id]);
+      const capNames = roster.filter(p => p.captainOf?.includes(x.teamId)).map(p => p.name);
       const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
       lastMon = mon;
       return html`${head}<article class="m card"><div class="when"><b>${WD[d.getDay()]}</b><span class="num">${dShort(ymd(d))}</span><span>${hm(x.startsAt)}</span></div><div>
@@ -72,7 +90,14 @@ export function termineView() {
         <div class="loc">${x.venue || (x.home ? 'Heimspielstätte' : '')}${x.address ? ', ' + x.address : ''}</div>
         <div class="bar"><i style="width:${roster.length ? (y / roster.length) * 100 : 0}%"></i><i class="m" style="width:${roster.length ? (mb / roster.length) * 100 : 0}%"></i></div>
         <div class="small"><b class=${y >= need ? 'up' : 'down'}>${y} von ${need} benötigten Spielern zugesagt</b> <span class="mut">· ${mb} vielleicht · ${n} abgesagt · ${o} offen</span></div>
-        <div class="ppl">${roster.map(p => html`<span class="chip ${st(p.id) ?? 'o'}">${p.name}</span>`)}</div>
+        ${up.length ? html`<div class="small lineup"><b>Aufgestellt (${up.length}):</b> ${up.map(p => p.name).join(', ')}</div>` : nothing}
+        <div class="ppl">${roster.map(p => {
+          const cls = `chip ${st(p.id) ?? 'o'}${S.lineup?.[x.id + '|' + p.id] ? ' up' : ''}`;
+          return cap ? html`<button class="${cls} tap" title="Antwort oder Aufstellung ändern" @click=${() => managePlayer(x, p.id)}>${p.name}</button>`
+            : html`<span class=${cls}>${p.name}</span>`;
+        })}</div>
+        ${cap ? html`<div class="small mut">Als ${isAdmin() ? 'Admin' : 'Kapitän'}: Namen antippen, um für den Spieler zu- oder abzusagen oder ihn aufzustellen.</div>`
+          : capNames.length ? html`<div class="small mut">Kapitän: ${capNames.join(', ')}</div>` : nothing}
         ${mine !== undefined ? html`<div class="rs">${(['y', 'm', 'n'] as Rsvp[]).map(k => html`<button class="${k}${mine === k ? ' on' : ''}" @click=${() => setRsvp(x.id, m!.id, mine === k ? null : k)}>${LABEL[k]}</button>`)}</div>`
           : isDevice() ? html`<div class="rs"><button @click=${() => rsvpOnDevice(x)}>Zu- oder absagen mit PIN</button></div>` : nothing}
         ${isAdmin() ? html`<div class="rs"><button class="lnk dang" @click=${async () => { if (await confirm('Termin löschen?', `${x.opponent} am ${dShort(ymd(d))}`, 'Löschen', true)) deleteMatch(x.id); }}>Termin löschen</button></div>` : nothing}

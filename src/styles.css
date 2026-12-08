@@ -135,3 +135,10 @@ main.wide{max-width:none}
 .lgt thead th:nth-child(2){z-index:3}
 .lgt tr.ours td:nth-child(2){background:var(--gs)}
 .lgt td,.lgt th{padding-inline:10px}
+
+/* Kapitäne: Spieler antippbar, Aufstellung markiert */
+button.chip.tap{cursor:pointer;font:inherit;font-size:13px;background:var(--card)}
+button.chip.tap.y{background:var(--gs)}button.chip.tap.m{background:var(--ys)}button.chip.tap.n{background:var(--rs)}
+.chip.up{outline:2px solid var(--ink);outline-offset:1px;font-weight:700}
+.chip.up::before{content:"✓ "}
+.lineup{margin-top:6px}

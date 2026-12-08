@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, active, convertGuest, createPlayer, isAdmin, resetPin, setMember, updatePlayer, type Kind, type Player,
+  S, active, convertGuest, createPlayer, isAdmin, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
 } from '../../data/store';
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -12,6 +12,8 @@ async function playerMenu(p: Player) {
   if (p.kind === 'gast') opts.push({ v: 'conv', l: 'Als Vereinsmitglied übernehmen', cls: 'pri' });
   else {
     for (const t of S.teams) opts.push({ v: 't:' + t.id, l: (p.teams.includes(t.id) ? 'Aus ' : 'Zu ') + t.league + (p.teams.includes(t.id) ? ' entfernen' : ' hinzufügen') });
+    for (const t of S.teams.filter(t => p.teams.includes(t.id)))
+      opts.push({ v: 'c:' + t.id, l: p.captainOf?.includes(t.id) ? `Kapitän ${t.league}: entziehen` : `Zum Kapitän ${t.league} machen` });
     opts.push({ v: 'pin', l: 'PIN auf 1234 zurücksetzen' }, { v: 'adm', l: p.isAdmin ? 'Admin-Rechte entziehen' : 'Zum Admin machen' });
   }
   opts.push({ v: 'del', l: 'Entfernen', cls: 'dang' });
@@ -19,6 +21,7 @@ async function playerMenu(p: Player) {
   if (!v) return;
   try {
     if (v === 'conv') { await convertGuest(p.id); toast(`${p.name} ist jetzt Vereinsmitglied, PIN 1234`); }
+    else if (v.startsWith('c:')) { const t = v.slice(2), on = !p.captainOf?.includes(t); await setCaptain(p.id, t, on); toast(on ? `${p.name} ist jetzt Kapitän` : 'Kapitänsrolle entzogen'); }
     else if (v.startsWith('t:')) { const t = v.slice(2); setMember(p.id, t, !p.teams.includes(t)); }
     else if (v === 'pin') { await resetPin(p.id); toast('PIN zurückgesetzt auf 1234'); }
     else if (v === 'adm') updatePlayer(p.id, { is_admin: !p.isAdmin });
@@ -30,7 +33,7 @@ async function playerMenu(p: Player) {
 export function kaderView() {
   const adm = isAdmin(), act = active();
   const o = (U.np ??= { name: '', kind: 'liga' as Kind, teams: [] as string[] });
-  const row = (p: Player) => html`<div class="prow"><span>${p.name}${p.isAdmin ? html` <span class="chip">Admin</span>` : nothing}${p.kind === 'gast' ? html` <span class="chip m">Gast</span>` : nothing}</span>
+  const row = (p: Player, team?: string) => html`<div class="prow"><span>${p.name}${team && p.captainOf?.includes(team) ? html` <span class="chip y">Kapitän</span>` : nothing}${p.isAdmin ? html` <span class="chip">Admin</span>` : nothing}${p.kind === 'gast' ? html` <span class="chip m">Gast</span>` : nothing}</span>
     ${adm ? html`<button @click=${() => playerMenu(p)}>Bearbeiten</button>` : nothing}</div>`;
   const add = async () => {
     const n = o.name.trim();
@@ -44,13 +47,13 @@ export function kaderView() {
   return html`<div class="head"><h2>Kader</h2></div>
     ${adm ? nothing : html`<p class="mut small">Bearbeiten können nur Admins.</p>`}
     ${S.teams.map(t => { const ps = act.filter(p => p.teams.includes(t.id)); return html`<section class="card team"><div class="lg">${t.league}</div><h3>${t.name}</h3>
-      <p class="mut small">${ps.length} Spieler · mindestens ${t.need} pro Spieltag</p>${ps.map(row)}</section>`; })}
+      <p class="mut small">${ps.length} Spieler · mindestens ${t.need} pro Spieltag</p>${ps.map(p => row(p, t.id))}</section>`; })}
     <section class="card team"><div class="lg">Ohne Ligabetrieb</div><h3>Vereinsmitglieder</h3>
       <p class="mut small">Spielen Training und Vereinsturniere, sehen die Ligatermine, sagen aber nicht zu. Mit PIN und dauerhafter Statistik.</p>
-      ${mem.length ? mem.map(row) : html`<p class="mut small">Noch keine.</p>`}</section>
+      ${mem.length ? mem.map(p => row(p)) : html`<p class="mut small">Noch keine.</p>`}</section>
     <section class="card team"><div class="lg">Nur heute</div><h3>Gäste</h3>
       <p class="mut small">Ohne PIN. Ihre Statistik wird in der Nacht gelöscht, außer ein Admin übernimmt sie als Vereinsmitglied.</p>
-      ${gst.length ? gst.map(row) : html`<p class="mut small">Heute keine Gäste.</p>`}
+      ${gst.length ? gst.map(p => row(p)) : html`<p class="mut small">Heute keine Gäste.</p>`}
       <div class="rs"><button @click=${async () => { await addGuest(); rerender(); }}>+ Gast hinzufügen</button></div></section>
     ${adm ? html`<section class="card"><h3 class="h3">Spieler anlegen</h3><div class="opt">
       <div><label for="nn">Name</label><input type="text" id="nn" .value=${o.name} @input=${(e: Event) => { o.name = (e.target as HTMLInputElement).value; }} placeholder="Vor- und Nachname" autocomplete="off"></div>

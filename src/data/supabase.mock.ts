@@ -17,7 +17,8 @@ function seed() {
     { id: 'mklc', name: 'DC Alpakas Hille 2', league: 'MKL C Liga', need: 4, sort: 3 },
   ];
   DB.players = [P('p0', 'Gerrit', 'liga', true), P('p1', 'Jonas Brandt', 'liga'), P('p2', 'Sven Hartmann', 'liga'), P('p3', 'Lena Vogt', 'liga'), P('p4', 'Kai Rohlfing', 'liga'), P('p5', 'Frank Oevermann', 'mitglied')];
-  DB.team_members = [['odl', 'p0'], ['odl', 'p1'], ['odl', 'p2'], ['mkla', 'p0'], ['mkla', 'p3'], ['mklc', 'p3'], ['mklc', 'p4']].map(([team_id, player_id]) => ({ team_id, player_id }));
+  DB.team_members = [['odl', 'p0'], ['odl', 'p1'], ['odl', 'p2'], ['mkla', 'p0'], ['mkla', 'p3'], ['mklc', 'p3'], ['mklc', 'p4']].map(([team_id, player_id]) => ({ team_id, player_id, captain: team_id === 'mkla' && player_id === 'p3' }));
+  DB.lineups = [];
   const day = (n: number, h = 19, m = 30) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, m, 0, 0); return d.toISOString(); };
   DB.matches = [
     { id: 'm1', team_id: 'odl', starts_at: day(3, 20, 0), home: true, opponent: 'DSC Warmsen', venue: 'DC Alpakas Hille Arena', address: 'Schulstraße 18a, 32479 Hille', competition: 'Liga' },
@@ -128,6 +129,10 @@ class Query implements PromiseLike<any> {
 }
 
 // ------------------------------------------------------------------ RPC
+const canManage = (matchId: string) => {
+  const m = DB.matches.find(x => x.id === matchId);
+  return isAdmin() || !!(m && DB.team_members.some(t => t.team_id === m.team_id && t.captain && t.player_id === curPlayer()?.id));
+};
 const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   login_names: a => (a.p_code === 'ALPAKA' ? ok(DB.players.filter(p => !p.archived && p.kind !== 'gast').map(p => ({ id: p.id, name: p.name }))) : err('Vereinscode falsch')),
   sync_status: () => ok({ finished: new Date().toISOString(), matches: 0 }),
@@ -139,12 +144,26 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   reset_pin: a => { if (!isAdmin()) return err('nur für Admins', '42501'); const p = DB.players.find(x => x.id === a.p_player)!; p.pin = '1234'; p.pin_must_change = true; return ok(null); },
   set_rsvp: a => {
     const self = curPlayer()?.id === a.p_player;
-    if (!self && !isAdmin()) { if (!a.p_pin) return err('keine Berechtigung', '42501'); if (DB.players.find(p => p.id === a.p_player)?.pin !== a.p_pin) return ok('pin'); }
+    if (!self && !canManage(a.p_match)) { if (!a.p_pin) return err('keine Berechtigung', '42501'); if (DB.players.find(p => p.id === a.p_player)?.pin !== a.p_pin) return ok('pin'); }
     const m = DB.matches.find(x => x.id === a.p_match);
     if (!m || !DB.team_members.some(t => t.team_id === m.team_id && t.player_id === a.p_player)) return err('nicht im Kader dieser Mannschaft');
     DB.rsvps = DB.rsvps.filter(r => !(r.match_id === a.p_match && r.player_id === a.p_player));
     if (a.p_status) DB.rsvps.push({ match_id: a.p_match, player_id: a.p_player, status: a.p_status });
     return ok('ok');
+  },
+  set_lineup: a => {
+    if (!canManage(a.p_match)) return err('nur Kapitäne oder Admins', '42501');
+    const m = DB.matches.find(x => x.id === a.p_match);
+    if (!m || !DB.team_members.some(t => t.team_id === m.team_id && t.player_id === a.p_player)) return err('nicht im Kader dieser Mannschaft');
+    DB.lineups = (DB.lineups ?? []).filter(r => !(r.match_id === a.p_match && r.player_id === a.p_player));
+    if (a.p_on) DB.lineups.push({ match_id: a.p_match, player_id: a.p_player });
+    return ok(null);
+  },
+  set_captain: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    const t = DB.team_members.find(x => x.team_id === a.p_team && x.player_id === a.p_player);
+    if (!t) return err('nicht im Kader dieser Mannschaft');
+    t.captain = a.p_on; return ok(null);
   },
   create_player: a => {
     if (a.p_kind === 'gast' ? !isMember() : !isAdmin()) return err('keine Berechtigung', '42501');

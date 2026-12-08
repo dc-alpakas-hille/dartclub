@@ -13,7 +13,7 @@ import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
-export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[] }
+export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
@@ -26,6 +26,7 @@ export interface State {
   who: Who | null;
   teams: Team[]; players: Player[]; matches: Match[];
   rsvps: Record<string, Rsvp>;                       // Schlüssel: matchId|playerId
+  lineup: Record<string, true>;                     // aufgestellt, Schlüssel: matchId|playerId
   games: GameRow[]; liga: LigaRow[];
   tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
   snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
@@ -35,7 +36,7 @@ export interface State {
 }
 
 export const S: State = {
-  who: null, teams: [], players: [], matches: [], rsvps: {}, games: [], liga: [],
+  who: null, teams: [], players: [], matches: [], rsvps: {}, lineup: {}, games: [], liga: [],
   tournaments: [], results: {}, snapshots: {}, sync: null, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
 };
 
@@ -56,6 +57,8 @@ export const setToastHook = (f: (m: string) => void) => { toastHook = f; };
 export const me = () => (S.who?.player ? S.players.find(p => p.id === S.who!.player) ?? null : null);
 export const isAdmin = () => !!S.who?.admin;
 export const isDevice = () => !!S.who?.device;
+/** Kapitän dieser Mannschaft (oder Admin): darf für andere zusagen und aufstellen */
+export const canManage = (teamId: string) => isAdmin() || !!me()?.captainOf?.includes(teamId);
 export const player = (id: string | null | undefined) => S.players.find(p => p.id === id);
 export const pname = (id: string | null | undefined) => player(id)?.name ?? '?';
 export const active = () => S.players.filter(p => !p.archived && (p.kind !== 'gast' || p.guestDay === today()));
@@ -131,21 +134,24 @@ const localDate = (iso: string) => ymd(new Date(iso));
 async function loadPlayers() {
   const [players, members] = await Promise.all([
     all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived').order('name').range(a, b)),
-    all<any>((a, b) => sb.from('team_members').select('team_id,player_id').range(a, b)),
+    all<any>((a, b) => sb.from('team_members').select('team_id,player_id,captain').range(a, b)),
   ]);
   S.players = players.map(p => ({
     id: p.id, name: p.name, kind: p.kind, isAdmin: p.is_admin, mustChange: p.pin_must_change, guestDay: p.guest_day,
     archived: p.archived, teams: members.filter(m => m.player_id === p.id).map(m => m.team_id),
+    captainOf: members.filter(m => m.player_id === p.id && m.captain).map(m => m.team_id),
   }));
 }
 async function loadMatches() {
   const since = new Date(Date.now() - 60 * 864e5).toISOString();
-  const [matches, rsvps] = await Promise.all([
+  const [matches, rsvps, lineups] = await Promise.all([
     all<any>((a, b) => sb.from('matches').select('*').gte('starts_at', since).order('starts_at').range(a, b)),
     all<any>((a, b) => sb.from('rsvps').select('match_id,player_id,status').range(a, b)),
+    all<any>((a, b) => sb.from('lineups').select('match_id,player_id').range(a, b)).catch(() => []),
   ]);
   S.matches = matches.map(m => ({ id: m.id, teamId: m.team_id, startsAt: m.starts_at, home: m.home, opponent: m.opponent, venue: m.venue, address: m.address, competition: m.competition }));
   S.rsvps = Object.fromEntries(rsvps.map(r => [r.match_id + '|' + r.player_id, r.status]));
+  S.lineup = Object.fromEntries(lineups.map(r => [r.match_id + '|' + r.player_id, true]));
 }
 async function loadGames() {
   const rows = await all<any>((a, b) => sb.from('games')
@@ -214,7 +220,7 @@ let channel: ReturnType<typeof sb.channel> | null = null;
 export function realtime() {
   if (channel) return;
   const map: [string, keyof typeof loaders][] = [
-    ['rsvps', 'matches'], ['matches', 'matches'], ['players', 'players'], ['team_members', 'players'],
+    ['rsvps', 'matches'], ['lineups', 'matches'], ['matches', 'matches'], ['players', 'players'], ['team_members', 'players'],
     ['tournaments', 'tournaments'], ['tournament_results', 'tournaments'], ['game_players', 'games'],
   ];
   channel = sb.channel('club');
@@ -238,13 +244,22 @@ export async function setRsvpWithPin(matchId: string, pid: string, status: Rsvp 
   if (r === 'ok') { const k = matchId + '|' + pid; if (status) S.rsvps[k] = status; else delete S.rsvps[k]; emit(); }
   return r as 'ok' | 'pin';
 }
+export function setLineup(matchId: string, pid: string, on: boolean) {
+  const k = matchId + '|' + pid;
+  if (on) S.lineup[k] = true; else delete S.lineup[k];
+  queue({ kind: 'rpc', fn: 'set_lineup', args: { p_match: matchId, p_player: pid, p_on: on } });
+}
+export async function setCaptain(pid: string, teamId: string, on: boolean) {
+  await online(sb.rpc('set_captain', { p_team: teamId, p_player: pid, p_on: on }));
+  await loadPlayers(); emit();
+}
 export const verifyPin = (pid: string, pin: string) => online<boolean>(sb.rpc('verify_pin', { p_player: pid, p_pin: pin }));
 export const setPin = async (pin: string) => { await online(sb.rpc('set_pin', { p_new: pin })); const m = me(); if (m) m.mustChange = false; emit(); };
 export const resetPin = (pid: string) => online(sb.rpc('reset_pin', { p_player: pid }));
 
 export function createGuest(name: string): string {
   const id = uuid();
-  S.players.push({ id, name, kind: 'gast', isAdmin: false, mustChange: false, guestDay: today(), archived: false, teams: [] });
+  S.players.push({ id, name, kind: 'gast', isAdmin: false, mustChange: false, guestDay: today(), archived: false, teams: [], captainOf: [] });
   queue({ kind: 'rpc', fn: 'create_player', args: { p_id: id, p_name: name, p_kind: 'gast', p_teams: [] } });
   return id;
 }
