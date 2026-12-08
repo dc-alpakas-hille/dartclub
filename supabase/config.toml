@@ -11,3 +11,7 @@ verify_jwt = false
 
 [functions.device-register]
 verify_jwt = true
+
+# Abgleich mit 3K: prüft die Anmeldung selbst
+[functions.sync-3k]
+verify_jwt = false

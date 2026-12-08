@@ -12,8 +12,8 @@ const KEY = 'dartclub.mockdb';
 function seed() {
   const P = (id: string, name: string, kind: string, admin = false) => ({ id, name, kind, is_admin: admin, pin: '1234', pin_must_change: false, guest_day: null, archived: false, auth_user: 'u-' + id });
   DB.teams = [
-    { id: 'odl', name: 'DC Alpakas Hille', league: 'ODL Division 1', need: 4, sort: 1 },
-    { id: 'mkla', name: 'DC Alpakas Hille', league: 'MKL A Liga', need: 4, sort: 2 },
+    { id: 'odl', name: 'DC Alpakas Hille', league: 'ODL Division 1', need: 4, sort: 1, threek_event: 1001, threek_org: 5 },
+    { id: 'mkla', name: 'DC Alpakas Hille', league: 'MKL A Liga', need: 4, sort: 2, threek_event: 1002, threek_org: 6 },
     { id: 'mklc', name: 'DC Alpakas Hille 2', league: 'MKL C Liga', need: 4, sort: 3 },
   ];
   DB.players = [P('p0', 'Gerrit', 'liga', true), P('p1', 'Jonas Brandt', 'liga'), P('p2', 'Sven Hartmann', 'liga'), P('p3', 'Lena Vogt', 'liga'), P('p4', 'Kai Rohlfing', 'liga'), P('p5', 'Frank Oevermann', 'mitglied')];
@@ -46,6 +46,15 @@ function seed() {
   }
   DB.liga_stats = [{ id: 'l1', player_id: 'p0', team_id: 'odl', played_on: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), summary: { pts: 1503, darts: 81, f9p: 170, f9d: 9, n100: 3, n140: 1, n180: 0, coH: 3, coD: 8, hi: 64, best: 21, legsW: 3, legsP: 4 } }];
   DB.app_settings = [{ key: 'club_code', value: 'ALPAKA' }];
+  // Beispiel-Ligastatistik (erfundene Spieler)
+  const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
+  const names = [['Gerrit', 'DC Alpakas Hille'], ['Jonas Brandt', 'DC Alpakas Hille'], ['Sven Hartmann', 'DC Alpakas Hille'], ['Ole Kamp', 'DSC Warmsen'], ['Timo Rehse', 'DSC Warmsen'], ['Paul Vogt', 'Steel Kings Minden'], ['Rico Heine', 'Steel Kings Minden'], ['Gerrit & Jonas Brandt', 'DC Alpakas Hille']];
+  const rows = names.map(([n, tm], i) => { const g = 3 + ((i * 7) % 14), k = g * 70, a = 48 + ((i * 13) % 17); return [n, tm, g, Math.round(g * 0.55), 0, g * 2, g, k, Math.round((a * k) / 3), g * 18, Math.round(((a + 4) * g * 18) / 3), g * 2, Math.round(g / 2), i % 3, 60 + i * 9]; });
+  DB.league_snapshots = [
+    { event_id: 1001, kind: 'statistics', data: { cols, rows }, fetched_at: new Date().toISOString() },
+    { event_id: 1001, kind: 'performance', data: [{ t: 'HS', n: "Highscore '180'", min: 180, max: 180, e: [['Sven Hartmann', 180, 3], ['Ole Kamp', 180, 1]] }, { t: 'HF', n: "Highfinish '100 - 170'", min: 100, max: 170, e: [['Gerrit', 121, 1], ['Paul Vogt', 140, 1]] }] },
+    { event_id: 1001, kind: 'meta', data: { team: 'DC Alpakas Hille', avg: 52.3, org: 5 } },
+  ];
 }
 
 function load() {
@@ -121,6 +130,7 @@ class Query implements PromiseLike<any> {
 // ------------------------------------------------------------------ RPC
 const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   login_names: a => (a.p_code === 'ALPAKA' ? ok(DB.players.filter(p => !p.archived && p.kind !== 'gast').map(p => ({ id: p.id, name: p.name }))) : err('Vereinscode falsch')),
+  sync_status: () => ok({ finished: new Date().toISOString(), matches: 0 }),
   whoami: () => ok({ player: curPlayer()?.id ?? null, admin: isAdmin(), device: DB.devices.find(d => d.auth_user === session?.uid)?.name ?? null }),
   is_admin: () => ok(isAdmin()),
   current_player: () => ok(curPlayer()?.id ?? null),
@@ -192,6 +202,7 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
     p.auth_user ??= 'u-' + p.id; save();
     return tok(p.auth_user);
   }
+  if (name === 'sync-3k') return { ok: true, status: 200, json: { skipped: 'kürzlich abgeglichen' } };
   if (name === 'device-register') {
     if (!isAdmin()) return fail(403, 'Nur Admins können Vereinsgeräte einrichten');
     const uid = 'd-' + crypto.randomUUID();

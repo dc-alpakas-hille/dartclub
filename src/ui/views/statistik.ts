@@ -19,7 +19,7 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
-    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary) });
+    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined });
   }
   return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -99,6 +99,6 @@ export function statistikView() {
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th></tr></thead>
-      <tbody>${l.slice(-8).reverse().map(x => html`<tr><td>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}</td><td class="r">${fmt(x.y, M.dec)}</td></tr>`)}</tbody></table></section>
+      <tbody>${l.slice(-8).reverse().map(x => html`<tr><td>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td></tr>`)}</tbody></table></section>
     ${rank}`;
 }

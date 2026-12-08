@@ -1,0 +1,174 @@
+// Abgleich mit 3K Darts: Kader, offene Ligaspiele, Ligawerte je Spieltag für eigene Spieler,
+// ligaweite Statistik und Bestleistungen. Wird von der App angestoßen (höchstens alle 6 Stunden,
+// Admins jederzeit). Arbeitet in Etappen: was in einem Lauf nicht fertig wird, folgt im nächsten.
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { adminClient, cors, json, publishableKey } from '../_shared/util.ts';
+
+const MIN_INTERVAL_MS = 6 * 3600e3;
+const BUDGET_MS = 95_000;
+
+type Any = Record<string, any>;
+
+async function get(url: string): Promise<any> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20_000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json', Origin: 'https://portal.3k-darts.com', Referer: 'https://portal.3k-darts.com/' } });
+    if (!r.ok) throw new Error(`${r.status} bei ${url.replace(/^https:\/\//, '')}`);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+/** In kleinen Gruppen parallel abrufen, um 3K nicht zu überlasten */
+async function pool<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const k = i++; out[k] = await f(items[k]); }
+  }));
+  return out;
+}
+
+const iso = (s?: string) => (s ? s.replace(/\+0000$/, 'Z') : s);
+const venueText = (v: Any | undefined) => v ? [v.locationStreet, [v.locationPostalCode, v.locationCity].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
+const nm = (s: string) => s.trim().replace(/\s+/g, ' ');
+
+function x01FromStats(rows: Any[]) {
+  const m = rows.filter(r => r.type === 'MATCH'), legs = rows.filter(r => r.type === 'LEG' && r.won);
+  const sum = (k: string) => m.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const best = legs.length ? Math.min(...legs.map(r => r.dartsTotal)) : 0;
+  return {
+    pts: sum('scoreTotal'), darts: sum('dartsTotal'), f9p: sum('scoreFirst9'), f9d: sum('dartsFirst9'),
+    n100: sum('count100') + sum('count130'), n140: sum('count140') + sum('count170'), n180: sum('count180'),
+    coH: sum('legCount'), coD: sum('checkDarts'), hi: Math.max(0, ...m.map(r => Number(r.checkoutMax) || 0)),
+    best, legsW: sum('legCount'), legsP: sum('legCount') + sum('legCountOpponent'),
+  };
+}
+
+async function runSync(db: SupabaseClient, deadline: number) {
+  const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
+  const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null);
+  const { data: players } = await db.from('players').select('id, name, archived');
+  const byName = new Map<string, string>();
+  for (const p of players ?? []) if (!p.archived) byName.set(nm(p.name).toLowerCase(), p.id);
+  const unknown = new Set<string>();
+
+  for (const t of teams ?? []) {
+    const B = `https://${t.threek_backend}/api/v1/frontend`, ev = t.threek_event, me = t.threek_participant;
+    try {
+      const p = await get(`${B}/participant/${me}`);
+      res.teams.push(t.league);
+
+      // Kader
+      for (const tm of p.participant?.teamSeason?.teamMembers ?? []) {
+        const name = nm(tm.member?.player?.firstnameLastname ?? tm.displayName ?? '');
+        if (!name) continue;
+        let pid = byName.get(name.toLowerCase());
+        if (!pid) {
+          const { data, error } = await db.rpc('sync_create_player', { p_name: name });
+          if (error) { res.errors.push(`${name}: ${error.message}`); continue; }
+          pid = data as string; byName.set(name.toLowerCase(), pid); res.newPlayers.push(name);
+        }
+        await db.from('team_members').upsert({ team_id: t.id, player_id: pid }, { onConflict: 'team_id,player_id', ignoreDuplicates: true });
+        await db.from('players').update({ kind: 'liga' }).eq('id', pid).eq('kind', 'mitglied');
+      }
+
+      // Offene Spiele
+      const venues = new Map<number, Any>();
+      venues.set(me, p.participant?.teamSeason?.playingVenue);
+      for (const m of p.matches ?? []) {
+        if (m.statusCd === 'FINISH' || m.byeHome || m.byeAway || !m.participantGuest) continue;
+        const home = m.participantHome.id === me, opp = home ? m.participantGuest : m.participantHome;
+        const vid = home ? me : opp.id;
+        if (!venues.has(vid)) { try { venues.set(vid, (await get(`${B}/participant/${vid}`)).participant?.teamSeason?.playingVenue); } catch { venues.set(vid, undefined); } }
+        const v = venues.get(vid);
+        const { error } = await db.from('matches').upsert({
+          id: `3k:${ev}-${m.gameNr}`, team_id: t.id, starts_at: iso(m.datePlanned), home, opponent: nm(opp.displayName),
+          venue: v?.name ?? null, address: venueText(v), competition: 'Liga', source: '3k', updated_at: new Date().toISOString(),
+        }, { onConflict: 'id' });
+        if (error) res.errors.push(error.message); else res.fixtures++;
+      }
+
+      // Ligawerte je gespieltem Spieltag (nur Einzel, nur eigene Spieler)
+      const { data: done } = await db.from('threek_synced').select('match_id').eq('event_id', ev);
+      const seen = new Set((done ?? []).map(d => Number(d.match_id)));
+      const finished = (p.matches ?? []).filter((m: Any) => m.statusCd === 'FINISH' && !m.byeHome && !m.byeAway && !seen.has(m.id))
+        .sort((a: Any, b: Any) => String(a.endDate ?? a.datePlanned).localeCompare(String(b.endDate ?? b.datePlanned)));
+      for (const m of finished) {
+        if (Date.now() > deadline) { res.partial = true; break; }
+        const side = m.participantHome.id === me ? 'participantHome' : 'participantGuest';
+        const opp = side === 'participantHome' ? m.participantGuest : m.participantHome;
+        const report: Any[] = await get(`${B}/event/${ev}/match/${m.id}/report`);
+        const games = report.filter(g => g.matchTypeCd === 'EZ' && g.statusCd === 'FINISH');
+        const stats = await pool(games, 4, async g => {
+          const name = nm(g[side]?.displayName ?? '');
+          const s = await get(`${B}/event/${ev}/match/${g.id}/statistics`);
+          return { name, rows: (s.statistics ?? []).filter((r: Any) => nm(r.displayName) === name) };
+        });
+        const per = new Map<string, Any[]>();
+        for (const s of stats) if (s.name) per.set(s.name, [...(per.get(s.name) ?? []), ...s.rows]);
+        const day = String(m.endDate ?? iso(m.datePlanned) ?? '').slice(0, 10);
+        for (const [name, rows] of per) {
+          const pid = byName.get(name.toLowerCase());
+          if (!pid) { unknown.add(name); continue; }
+          const { error } = await db.from('liga_stats').upsert({
+            id: `3k:${m.id}:${pid}`, player_id: pid, team_id: t.id, played_on: day, summary: x01FromStats(rows),
+            label: `${m.round?.name ?? 'Ligaspiel'} · ${side === 'participantHome' ? 'gegen' : 'bei'} ${nm(opp?.displayName ?? '')}`,
+            games: rows.filter(r => r.type === 'MATCH').length,
+          }, { onConflict: 'id' });
+          if (error) res.errors.push(error.message); else res.ligaRows++;
+        }
+        await db.from('threek_synced').upsert({ match_id: m.id, event_id: ev });
+        res.matches++;
+      }
+
+      // Ligaweite Statistik und Bestleistungen
+      if (Date.now() < deadline) {
+        const [st, pf] = await Promise.all([get(`${B}/event/${ev}/statistics`), get(`${B}/event/${ev}/performance`)]);
+        const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
+        const rows = (st as Any[]).map(r => [nm(r.displayName), r.team?.name ?? '', r.matchesTotal, r.matchesWon, r.matchesDraw, r.legCount, r.legCountOpponent,
+          r.dartsTotal, r.scoreTotal, r.dartsFirst9, r.scoreFirst9, (r.count100 ?? 0) + (r.count130 ?? 0), (r.count140 ?? 0) + (r.count170 ?? 0), r.count180, r.checkoutMax]);
+        const perf = (pf.performanceCatalog ?? []).map((c: Any) => ({ t: c.performanceTypeCd, n: c.name, min: c.min, max: c.max,
+          e: (c.playerPerformances ?? []).map((e: Any) => [nm(e.participant?.displayName ?? ''), e.value, e.count]) }));
+        const dt = (st as Any[]).reduce((a, r) => a + (r.dartsTotal || 0), 0), sc = (st as Any[]).reduce((a, r) => a + (r.scoreTotal || 0), 0);
+        await db.from('league_snapshots').upsert([
+          { event_id: ev, kind: 'statistics', team_id: t.id, data: { cols, rows }, fetched_at: new Date().toISOString() },
+          { event_id: ev, kind: 'performance', team_id: t.id, data: perf, fetched_at: new Date().toISOString() },
+          { event_id: ev, kind: 'meta', team_id: t.id, data: { team: nm(p.participant?.displayName ?? ''), avg: dt ? (sc / dt) * 3 : null, org: t.threek_org }, fetched_at: new Date().toISOString() },
+        ], { onConflict: 'event_id,kind' });
+      } else res.partial = true;
+    } catch (e) {
+      res.errors.push(`${t.league}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  res.unknown = [...unknown];
+  return res;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const caller = createClient(Deno.env.get('SUPABASE_URL')!, publishableKey(), {
+      global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } }, auth: { persistSession: false },
+    });
+    const { data: who } = await caller.rpc('whoami');
+    if (!who || (!who.player && !who.device)) return json({ error: 'Nicht angemeldet' }, 401);
+    const body = await req.json().catch(() => ({}));
+    const force = !!body?.force && !!who.admin;
+
+    const db = adminClient();
+    const { data: last } = await db.from('app_settings').select('value').eq('key', 'threek_last_sync').maybeSingle();
+    const lv = (last?.value ?? {}) as Any, started = lv.started ? Date.parse(lv.started) : 0;
+    if (lv.running && Date.now() - started < 3 * 60e3) return json({ skipped: 'läuft bereits', last: lv });
+    if (!force && !lv.partial && Date.now() - started < MIN_INTERVAL_MS) return json({ skipped: 'kürzlich abgeglichen', last: lv });
+
+    const now = new Date().toISOString();
+    await db.from('app_settings').upsert({ key: 'threek_last_sync', value: { ...lv, started: now, running: true } });
+    const result = await runSync(db, Date.now() + BUDGET_MS);
+    const status = { started: now, finished: new Date().toISOString(), running: false, ...result };
+    await db.from('app_settings').upsert({ key: 'threek_last_sync', value: status });
+    return json(status);
+  } catch (e) {
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});

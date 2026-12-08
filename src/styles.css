@@ -116,3 +116,11 @@ input[type=time]{min-height:44px;border-radius:10px;border:1px solid var(--line)
 .hits.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .lnk.dang{color:var(--r)}
 @media(max-width:600px){.dgrid button{min-height:48px;font-size:21px}}
+
+/* ---- Ligen ---- */
+.lgctl{margin:8px 0 12px}.rng{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}.rng input{width:140px}
+input[type=search]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;min-width:180px}
+.lgt th{white-space:nowrap}.lgt td{white-space:nowrap}.th{border:0;background:none;padding:0;min-height:32px;font:inherit;font-weight:600;color:inherit;cursor:pointer}
+.lgt tr.ours td{background:var(--gs)}.lgt tr.ours td:nth-child(2){font-weight:700;color:var(--g)}
+.perfs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px}.gm1.ours span{font-weight:700;color:var(--g)}
+.scroll{overflow-x:auto}

@@ -10,14 +10,15 @@ import { summarize, winnerOf, legsOf } from '../domain/engine';
 import type { Tournament, TourResult } from '../domain/tournament';
 import type { Game, GameType, Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
-import { sb } from './supabase';
+import { invoke, sb } from './supabase';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
 export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[] }
-export interface Team { id: string; name: string; league: string; need: number; sort: number }
+export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
-export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary }
+export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
+export interface Snapshot { statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
 export interface Who { player: string | null; admin: boolean; device: string | null }
 export type Rsvp = 'y' | 'm' | 'n';
 
@@ -27,13 +28,15 @@ export interface State {
   rsvps: Record<string, Rsvp>;                       // Schlüssel: matchId|playerId
   games: GameRow[]; liga: LigaRow[];
   tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
+  snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
+  sync: Record<string, any> | null;
   cur: Game | null;
   online: boolean; pending: number; loadedAt: string | null;
 }
 
 export const S: State = {
   who: null, teams: [], players: [], matches: [], rsvps: {}, games: [], liga: [],
-  tournaments: [], results: {}, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
+  tournaments: [], results: {}, snapshots: {}, sync: null, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
 };
 
 // ------------------------------------------------------------------ Benachrichtigung
@@ -155,7 +158,7 @@ async function loadGames() {
   const known = new Set(fresh.map(g => g.id));
   S.games = [...fresh, ...S.games.filter(g => !known.has(g.id) && outbox.some(o => o.kind === 'rpc' && (o.args.p as any)?.id === g.id))];
   const liga = await all<any>((a, b) => sb.from('liga_stats').select('*').range(a, b));
-  S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary }));
+  S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label }));
 }
 async function loadTournaments() {
   const [ts, rs] = await Promise.all([
@@ -167,13 +170,21 @@ async function loadTournaments() {
   for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb };
 }
 async function loadTeams() {
-  const { data, error } = await sb.from('teams').select('id,name,league,need,sort').order('sort');
+  const { data, error } = await sb.from('teams').select('id,name,league,need,sort,threek_event,threek_org').order('sort');
   if (error) throw new Error(error.message);
   S.teams = data ?? [];
 }
+async function loadSnapshots() {
+  const rows = await all<any>((a, b) => sb.from('league_snapshots').select('event_id,kind,data,fetched_at').range(a, b));
+  const out: Record<string, Snapshot> = {};
+  for (const r of rows) { const s = (out[r.event_id] ??= {}); (s as any)[r.kind] = r.data; if (r.kind === 'statistics') s.fetchedAt = r.fetched_at; }
+  S.snapshots = out;
+  const { data } = await sb.rpc('sync_status');
+  S.sync = (data as Record<string, any>) ?? null;
+}
 
 const loaders: Record<string, () => Promise<void>> = {
-  players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams,
+  players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams, snapshots: loadSnapshots,
 };
 const pendingRefresh = new Set<string>();
 const doRefresh = debounce(async () => {
@@ -183,7 +194,7 @@ const doRefresh = debounce(async () => {
 export const refresh = (part: keyof typeof loaders) => { pendingRefresh.add(part); doRefresh(); };
 
 export async function loadAll() {
-  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments()]);
+  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {})]);
   S.loadedAt = new Date().toISOString();
   emit();
 }
@@ -320,4 +331,21 @@ export function callBoard(tid: string, key: string, board: number, pa: string, p
   const r = (S.results[tid] ??= {});
   r[key] = { ...(r[key] ?? { key, la: null, lb: null }), board, pa, pb };
   queue({ kind: 'upsert', table: 'tournament_results', row: { tournament_id: tid, match_key: key, board, pa, pb }, onConflict: 'tournament_id,match_key' });
+}
+
+// ------------------------------------------------------------------ 3K-Abgleich
+let syncing = false;
+/** Stößt den Abgleich mit 3K an. Ohne force läuft er höchstens alle 6 Stunden (prüft der Server). */
+export async function syncLiga(force = false): Promise<Record<string, any> | null> {
+  if (syncing || !navigator.onLine || !S.who) return null;
+  syncing = true;
+  try {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) return null;
+    const r = await invoke('sync-3k', { force }, data.session.access_token);
+    if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
+    if (!r.json.skipped) { await Promise.all([loadPlayers(), loadMatches(), loadGames(), loadSnapshots()]); emit(); }
+    else if (force) { S.sync = r.json.last ?? S.sync; emit(); }
+    return r.json;
+  } finally { syncing = false; }
 }

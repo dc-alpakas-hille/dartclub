@@ -2,7 +2,7 @@
 import type { AtcSummary, BobSummary, CriSummary, GameType, Summary, X01Summary } from './types';
 
 export type Source = 'train' | 'tour' | 'liga';
-export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number }
+export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },

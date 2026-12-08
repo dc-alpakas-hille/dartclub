@@ -1,7 +1,8 @@
 import { html, nothing, render } from 'lit-html';
 import { whoami } from '../data/auth';
 import { configured } from '../data/supabase';
-import { S, flush, loadAll, me, realtime, restore, setToastHook, subscribe } from '../data/store';
+import { S, flush, loadAll, me, realtime, restore, setToastHook, subscribe, syncLiga } from '../data/store';
+import { ligenView } from './views/ligen';
 import { U, setRerender, toast } from './core';
 import { kaderView } from './views/kader';
 import { kontoView } from './views/konto';
@@ -11,9 +12,9 @@ import { termineView } from './views/termine';
 import { trainingView } from './views/training';
 import { turniereView } from './views/turniere';
 
-const TABS: [string, string][] = [['termine', 'Termine'], ['training', 'Training'], ['turniere', 'Turniere'], ['statistik', 'Statistik'], ['kader', 'Kader']];
+const TABS: [string, string][] = [['termine', 'Termine'], ['training', 'Training'], ['turniere', 'Turniere'], ['ligen', 'Ligen'], ['statistik', 'Statistik'], ['kader', 'Kader']];
 const VIEWS: Record<string, () => unknown> = {
-  termine: termineView, training: trainingView, turniere: turniereView, statistik: statistikView, kader: kaderView,
+  termine: termineView, training: trainingView, turniere: turniereView, ligen: ligenView, statistik: statistikView, kader: kaderView,
   konto: () => kontoView(boot),
 };
 const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'termine'; };
@@ -56,7 +57,15 @@ export async function boot() {
   if (!who) { phase = 'login'; S.who = null; draw(); return; }
   S.who = who; phase = 'app'; draw();
   try { await loadAll(); } catch (e) { if (navigator.onLine) toast('Laden fehlgeschlagen: ' + (e as Error).message); }
-  realtime(); void flush();
+  realtime(); void flush(); void autoSync();
+}
+
+/** 3K-Abgleich im Hintergrund; der erste große Abgleich läuft in mehreren Etappen */
+async function autoSync() {
+  for (let i = 0; i < 6; i++) {
+    const r = await syncLiga().catch(() => null);
+    if (!r || !r.partial) break;
+  }
 }
 
 export async function start() {
