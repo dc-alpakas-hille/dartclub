@@ -70,7 +70,7 @@ export function termineView() {
   let lastMon = '';
   return html`<div class="head"><h2>Nächste Spiele</h2>
     <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
-    ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine und Pokalspiele hier anlegen. Der automatische Abgleich mit 3K kommt als nächster Schritt.</span>
+    ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine kommen automatisch aus 3K. Pokalspiele und Sondertermine hier anlegen.</span>
       <button @click=${() => { U.showForm = !U.showForm; rerender(); }}>Termin anlegen</button></div>` : nothing}
     ${U.showForm ? matchForm() : nothing}
     ${ms.length ? ms.map(x => {

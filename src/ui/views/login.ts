@@ -2,6 +2,7 @@ import { html, nothing } from 'lit-html';
 import { clubCode, loginNames, pinLogin, setClubCode } from '../../data/auth';
 import { setPin } from '../../data/store';
 import { U, pinPad, rerender, toast } from '../core';
+import { emblem } from '../emblem';
 
 export interface LoginState { names: { id: string; name: string }[] | null; loading: boolean; error: string; busy: boolean }
 const L = (): LoginState => (U.login ??= { names: null, loading: false, error: '', busy: false });
@@ -26,7 +27,7 @@ export function loginView(onDone: () => void) {
       if (!v) return;
       setClubCode(v); s.names = null; void loadNames();
     };
-    return html`<section class="card login">
+    return html`<section class="card login">${emblem('crest')}<div class="est"><span>EST</span><span>2017</span></div>
       <h2>Willkommen</h2>
       <p>Gib einmalig den Vereinscode ein. Du bekommst ihn vom Vorstand.</p>
       ${s.error ? html`<p class="down">${s.error}</p>` : nothing}

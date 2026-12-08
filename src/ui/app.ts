@@ -1,3 +1,4 @@
+import { emblem } from './emblem';
 import { html, nothing, render } from 'lit-html';
 import { whoami } from '../data/auth';
 import { configured } from '../data/supabase';
@@ -19,10 +20,7 @@ const VIEWS: Record<string, () => unknown> = {
 };
 const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'termine'; };
 
-const logo = html`<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#111"/><circle cx="20" cy="20" r="15" fill="#e9e2cf"/>
-  <path d="M20 20 L20 5 A15 15 0 0 1 30.6 9.4Z M20 20 L35 20 A15 15 0 0 1 30.6 30.6Z M20 20 L20 35 A15 15 0 0 1 9.4 30.6Z M20 20 L5 20 A15 15 0 0 1 9.4 9.4Z" fill="#1a1a1a"/>
-  <circle cx="20" cy="20" r="15" fill="none" stroke="#c62828" stroke-width="2.4"/><circle cx="20" cy="20" r="9.5" fill="none" stroke="#16803f" stroke-width="2"/>
-  <circle cx="20" cy="20" r="3.4" fill="#16803f"/><circle cx="20" cy="20" r="1.6" fill="#c62828"/></svg>`;
+const logo = emblem();
 
 let phase: 'start' | 'login' | 'app' | 'unconfigured' = configured ? 'start' : 'unconfigured';
 
