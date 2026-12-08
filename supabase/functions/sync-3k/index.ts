@@ -89,6 +89,22 @@ async function runSync(db: SupabaseClient, deadline: number) {
         if (error) res.errors.push(error.message); else res.fixtures++;
       }
 
+      // Ligaweite Statistik und Bestleistungen
+      {
+        const [st, pf] = await Promise.all([get(`${B}/event/${ev}/statistics`), get(`${B}/event/${ev}/performance`)]);
+        const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
+        const rows = (st as Any[]).map(r => [nm(r.displayName), r.team?.name ?? '', r.matchesTotal, r.matchesWon, r.matchesDraw, r.legCount, r.legCountOpponent,
+          r.dartsTotal, r.scoreTotal, r.dartsFirst9, r.scoreFirst9, (r.count100 ?? 0) + (r.count130 ?? 0), (r.count140 ?? 0) + (r.count170 ?? 0), r.count180, r.checkoutMax]);
+        const perf = (pf.performanceCatalog ?? []).map((c: Any) => ({ t: c.performanceTypeCd, n: c.name, min: c.min, max: c.max,
+          e: (c.playerPerformances ?? []).map((e: Any) => [nm(e.participant?.displayName ?? ''), e.value, e.count]) }));
+        const dt = (st as Any[]).reduce((a, r) => a + (r.dartsTotal || 0), 0), sc = (st as Any[]).reduce((a, r) => a + (r.scoreTotal || 0), 0);
+        await db.from('league_snapshots').upsert([
+          { event_id: ev, kind: 'statistics', team_id: t.id, data: { cols, rows }, fetched_at: new Date().toISOString() },
+          { event_id: ev, kind: 'performance', team_id: t.id, data: perf, fetched_at: new Date().toISOString() },
+          { event_id: ev, kind: 'meta', team_id: t.id, data: { team: nm(p.participant?.displayName ?? ''), avg: dt ? (sc / dt) * 3 : null, org: t.threek_org }, fetched_at: new Date().toISOString() },
+        ], { onConflict: 'event_id,kind' });
+      }
+
       // Ligawerte je gespieltem Spieltag (nur Einzel, nur eigene Spieler)
       const { data: done } = await db.from('threek_synced').select('match_id').eq('event_id', ev);
       const seen = new Set((done ?? []).map(d => Number(d.match_id)));
@@ -122,21 +138,6 @@ async function runSync(db: SupabaseClient, deadline: number) {
         res.matches++;
       }
 
-      // Ligaweite Statistik und Bestleistungen
-      if (Date.now() < deadline) {
-        const [st, pf] = await Promise.all([get(`${B}/event/${ev}/statistics`), get(`${B}/event/${ev}/performance`)]);
-        const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
-        const rows = (st as Any[]).map(r => [nm(r.displayName), r.team?.name ?? '', r.matchesTotal, r.matchesWon, r.matchesDraw, r.legCount, r.legCountOpponent,
-          r.dartsTotal, r.scoreTotal, r.dartsFirst9, r.scoreFirst9, (r.count100 ?? 0) + (r.count130 ?? 0), (r.count140 ?? 0) + (r.count170 ?? 0), r.count180, r.checkoutMax]);
-        const perf = (pf.performanceCatalog ?? []).map((c: Any) => ({ t: c.performanceTypeCd, n: c.name, min: c.min, max: c.max,
-          e: (c.playerPerformances ?? []).map((e: Any) => [nm(e.participant?.displayName ?? ''), e.value, e.count]) }));
-        const dt = (st as Any[]).reduce((a, r) => a + (r.dartsTotal || 0), 0), sc = (st as Any[]).reduce((a, r) => a + (r.scoreTotal || 0), 0);
-        await db.from('league_snapshots').upsert([
-          { event_id: ev, kind: 'statistics', team_id: t.id, data: { cols, rows }, fetched_at: new Date().toISOString() },
-          { event_id: ev, kind: 'performance', team_id: t.id, data: perf, fetched_at: new Date().toISOString() },
-          { event_id: ev, kind: 'meta', team_id: t.id, data: { team: nm(p.participant?.displayName ?? ''), avg: dt ? (sc / dt) * 3 : null, org: t.threek_org }, fetched_at: new Date().toISOString() },
-        ], { onConflict: 'event_id,kind' });
-      } else res.partial = true;
     } catch (e) {
       res.errors.push(`${t.league}: ${e instanceof Error ? e.message : String(e)}`);
     }
