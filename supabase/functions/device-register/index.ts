@@ -1,12 +1,12 @@
 // Richtet ein Vereinsgerät (Tablet im Vereinsheim) ein. Nur für angemeldete Admins.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { adminClient, cors, json, sessionToken } from '../_shared/util.ts';
+import { adminClient, cors, json, publishableKey, sessionToken } from '../_shared/util.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     const auth = req.headers.get('Authorization') ?? '';
-    const caller = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    const caller = createClient(Deno.env.get('SUPABASE_URL')!, publishableKey(), {
       global: { headers: { Authorization: auth } }, auth: { persistSession: false },
     });
     const { data: isAdmin } = await caller.rpc('is_admin');

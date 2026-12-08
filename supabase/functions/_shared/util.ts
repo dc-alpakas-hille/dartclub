@@ -9,8 +9,22 @@ export const cors = {
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+/** Erster Schlüssel aus SUPABASE_SECRET_KEYS / SUPABASE_PUBLISHABLE_KEYS (neue Schlüssel), sonst der Legacy-Schlüssel */
+function projectKey(jsonVar: string, legacyVar: string): string {
+  try {
+    const all = JSON.parse(Deno.env.get(jsonVar) ?? '{}') as Record<string, string>;
+    const k = all.default ?? Object.values(all)[0];
+    if (k) return k;
+  } catch { /* nicht gesetzt */ }
+  const legacy = Deno.env.get(legacyVar);
+  if (!legacy) throw new Error(`Kein Schlüssel in ${jsonVar} oder ${legacyVar}`);
+  return legacy;
+}
+export const secretKey = () => projectKey('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY');
+export const publishableKey = () => projectKey('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY');
+
 export const adminClient = (): SupabaseClient =>
-  createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 

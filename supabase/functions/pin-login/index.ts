@@ -9,8 +9,9 @@ Deno.serve(async (req) => {
     if (typeof player_id !== 'string' || typeof pin !== 'string') return json({ error: 'Ungültige Anfrage' }, 400);
     const admin = adminClient();
 
-    const { data: setting } = await admin.from('app_settings').select('value').eq('key', 'club_code').single();
-    if (!setting || setting.value !== code) return json({ error: 'Vereinscode falsch' }, 403);
+    const { data: setting, error: se } = await admin.from('app_settings').select('value').eq('key', 'club_code').single();
+    if (se) return json({ error: 'Serverfehler beim Prüfen des Vereinscodes: ' + se.message }, 500);
+    if (String(setting?.value ?? '').trim() !== String(code ?? '').trim()) return json({ error: 'Vereinscode falsch' }, 403);
 
     const { data: ok, error } = await admin.rpc('check_pin', { p_player: player_id, p_pin: pin });
     if (error) return json({ error: error.message }, 429);
