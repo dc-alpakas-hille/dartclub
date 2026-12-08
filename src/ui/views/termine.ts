@@ -1,0 +1,81 @@
+import { html, nothing } from 'lit-html';
+import {
+  S, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
+} from '../../data/store';
+import { MONTHS, WD, dShort, hm, uuid, ymd } from '../../lib/util';
+import { U, choose, confirm, pinPad, rerender, toast } from '../core';
+
+const LABEL: Record<Rsvp, string> = { y: 'Ich bin dabei', m: 'Vielleicht', n: 'Kann nicht' };
+
+async function rsvpOnDevice(m: Match) {
+  const roster = S.players.filter(p => !p.archived && p.teams.includes(m.teamId));
+  const pid = await choose('Wer antwortet?', '', roster.map(p => ({ v: p.id, l: p.name })), true);
+  if (!pid) return;
+  const st = await choose(`${player(pid)!.name}: Zusage`, '', [
+    { v: 'y', l: LABEL.y, cls: 'pri' }, { v: 'm', l: LABEL.m }, { v: 'n', l: LABEL.n }, { v: 'x', l: 'Antwort löschen' }]);
+  if (!st) return;
+  const pin = await pinPad(`PIN für ${player(pid)!.name}`);
+  if (!pin) return;
+  try {
+    const r = await setRsvpWithPin(m.id, pid, st === 'x' ? null : (st as Rsvp), pin);
+    toast(r === 'ok' ? 'Gespeichert' : 'PIN falsch');
+  } catch (e) { toast((e as Error).message); }
+}
+
+function matchForm() {
+  const f = (U.mform ??= { team: S.teams[0]?.id, date: ymd(new Date()), time: '19:30', home: true, opp: '', venue: '', addr: '', comp: 'Liga' });
+  const save = (e: Event) => {
+    e.preventDefault();
+    if (!f.opp.trim()) return toast('Bitte den Gegner eintragen');
+    const [y, mo, d] = f.date.split('-').map(Number), [h, mi] = f.time.split(':').map(Number);
+    saveMatch({ id: uuid(), teamId: f.team, startsAt: new Date(y, mo - 1, d, h, mi).toISOString(), home: f.home, opponent: f.opp.trim(), venue: f.venue.trim() || null, address: f.addr.trim() || null, competition: f.comp });
+    U.mform = null; U.showForm = false; toast('Termin angelegt'); rerender();
+  };
+  const inp = (k: string) => (e: Event) => { f[k] = (e.target as HTMLInputElement).value; };
+  return html`<form class="card opt" @submit=${save}><h3>Termin anlegen</h3>
+    <div><label>Mannschaft</label><div class="seg sel">${S.teams.map(t => html`<button type="button" class=${f.team === t.id ? 'on' : ''} @click=${() => { f.team = t.id; rerender(); }}>${t.league}</button>`)}</div></div>
+    <div class="row2"><div><label for="md">Datum</label><input type="date" id="md" .value=${f.date} @input=${inp('date')}></div>
+      <div><label for="mt">Uhrzeit</label><input type="time" id="mt" .value=${f.time} @input=${inp('time')}></div></div>
+    <div><label>Wo</label><div class="seg sel"><button type="button" class=${f.home ? 'on' : ''} @click=${() => { f.home = true; rerender(); }}>Heim</button><button type="button" class=${!f.home ? 'on' : ''} @click=${() => { f.home = false; rerender(); }}>Auswärts</button></div></div>
+    <div><label>Wettbewerb</label><div class="seg sel">${['Liga', 'Pokal'].map(c => html`<button type="button" class=${f.comp === c ? 'on' : ''} @click=${() => { f.comp = c; rerender(); }}>${c}</button>`)}</div></div>
+    <div><label for="mo">Gegner</label><input type="text" id="mo" .value=${f.opp} @input=${inp('opp')} autocomplete="off"></div>
+    <div><label for="mv">Spiellokal</label><input type="text" id="mv" .value=${f.venue} @input=${inp('venue')} placeholder=${f.home ? 'leer = Heimspielstätte' : ''}></div>
+    <div><label for="ma">Adresse</label><input type="text" id="ma" .value=${f.addr} @input=${inp('addr')}></div>
+    <div class="rs"><button class="pri">Speichern</button><button type="button" @click=${() => { U.showForm = false; rerender(); }}>Abbrechen</button></div></form>`;
+}
+
+export function termineView() {
+  const m = me(), hasT = !!m?.teams.length, now = new Date(Date.now() - 6 * 3600e3).toISOString();
+  let f: string = U.tf ?? 'mine';
+  if (f === 'mine' && !hasT) f = 'all';
+  let ms = S.matches.filter(x => x.startsAt >= now);
+  if (f === 'mine') ms = ms.filter(x => m!.teams.includes(x.teamId)); else if (f !== 'all') ms = ms.filter(x => x.teamId === f);
+  const filters: [string, string][] = [...(hasT ? [['mine', 'Meine Mannschaften'] as [string, string]] : []), ['all', 'Alle'], ...S.teams.map(t => [t.id, t.league] as [string, string])];
+  let lastMon = '';
+  return html`<div class="head"><h2>Nächste Spiele</h2>
+    <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
+    ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine und Pokalspiele hier anlegen. Der automatische Abgleich mit 3K kommt als nächster Schritt.</span>
+      <button @click=${() => { U.showForm = !U.showForm; rerender(); }}>Termin anlegen</button></div>` : nothing}
+    ${U.showForm ? matchForm() : nothing}
+    ${ms.length ? ms.map(x => {
+      const t = team(x.teamId), d = new Date(x.startsAt), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+      const roster = S.players.filter(p => !p.archived && p.teams.includes(x.teamId));
+      const st = (pid: string) => S.rsvps[x.id + '|' + pid];
+      const c = (s: Rsvp) => roster.filter(p => st(p.id) === s).length;
+      const y = c('y'), mb = c('m'), n = c('n'), o = roster.length - y - mb - n, need = t?.need ?? 4;
+      const mine = m && m.teams.includes(x.teamId) ? st(m.id) ?? null : undefined;
+      const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
+      lastMon = mon;
+      return html`${head}<article class="m card"><div class="when"><b>${WD[d.getDay()]}</b><span class="num">${dShort(ymd(d))}</span><span>${hm(x.startsAt)}</span></div><div>
+        <div class="lg">${x.competition !== 'Liga' ? x.competition + ' · ' : ''}${t?.league} · ${t?.name}</div>
+        <h3>${x.home ? 'Heim gegen ' : 'Auswärts bei '}${x.opponent}</h3>
+        <div class="loc">${x.venue || (x.home ? 'Heimspielstätte' : '')}${x.address ? ', ' + x.address : ''}</div>
+        <div class="bar"><i style="width:${roster.length ? (y / roster.length) * 100 : 0}%"></i><i class="m" style="width:${roster.length ? (mb / roster.length) * 100 : 0}%"></i></div>
+        <div class="small"><b class=${y >= need ? 'up' : 'down'}>${y} von ${need} benötigten Spielern zugesagt</b> <span class="mut">· ${mb} vielleicht · ${n} abgesagt · ${o} offen</span></div>
+        <div class="ppl">${roster.map(p => html`<span class="chip ${st(p.id) ?? 'o'}">${p.name}</span>`)}</div>
+        ${mine !== undefined ? html`<div class="rs">${(['y', 'm', 'n'] as Rsvp[]).map(k => html`<button class="${k}${mine === k ? ' on' : ''}" @click=${() => setRsvp(x.id, m!.id, mine === k ? null : k)}>${LABEL[k]}</button>`)}</div>`
+          : isDevice() ? html`<div class="rs"><button @click=${() => rsvpOnDevice(x)}>Zu- oder absagen mit PIN</button></div>` : nothing}
+        ${isAdmin() ? html`<div class="rs"><button class="lnk dang" @click=${async () => { if (await confirm('Termin löschen?', `${x.opponent} am ${dShort(ymd(d))}`, 'Löschen', true)) deleteMatch(x.id); }}>Termin löschen</button></div>` : nothing}
+      </div></article>`;
+    }) : html`<p class="card">Keine anstehenden Spiele.</p>`}`;
+}

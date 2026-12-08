@@ -1,0 +1,51 @@
+export type GameType = 'x01' | 'cri' | 'atc' | 'bob';
+export type InputMode = 'visit' | 'darts';
+
+/** Ein Dart in Kurzschreibweise: S20, D16, T19, S25 (Single Bull), D25 (Bull), M (daneben). */
+export type Dart = string;
+
+export interface X01Cfg { start: number; legs: number; dout: boolean }
+export interface CriCfg { rounds: number }
+export interface AtcCfg { v: 'S' | 'D' | 'T' }
+export type BobCfg = Record<string, never>;
+export type GameCfg = X01Cfg | CriCfg | AtcCfg | BobCfg;
+
+/** Eine Aufnahme. Die Felder entsprechen 1:1 der Tabelle visits. */
+export interface Visit {
+  seq: number;
+  playerId: string;
+  leg: number;
+  /** X01: gezählte Punkte (0 bei Bust); Cricket: Marks; ATC/Bob: Treffer */
+  score: number;
+  /** Einzeldarts, falls dartweise eingegeben */
+  darts?: Dart[];
+  dartsThrown: number;
+  doubleDarts: number;
+  bust: boolean;
+  finish: boolean;
+  restBefore?: number;
+  target?: number;
+}
+
+export interface Game {
+  id: string;
+  type: GameType;
+  cfg: GameCfg;
+  pids: string[];
+  visits: Visit[];
+  startedAt: string;
+  inputMode: InputMode;
+  tournament?: { id: string; matchKey: string };
+  /** Darts der laufenden, noch nicht abgeschlossenen Aufnahme */
+  buf?: Dart[];
+}
+
+export interface X01Summary {
+  pts: number; darts: number; f9p: number; f9d: number;
+  n100: number; n140: number; n180: number;
+  coH: number; coD: number; hi: number; best: number; legsW: number; legsP: number;
+}
+export interface CriSummary { marks: number; rounds: number; pts: number }
+export interface AtcSummary { hits: number; darts: number; fin: number }
+export interface BobSummary { score: number; hits: number; darts: number; out: number }
+export type Summary = X01Summary | CriSummary | AtcSummary | BobSummary;

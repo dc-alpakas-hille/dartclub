@@ -1,0 +1,202 @@
+/**
+ * Nur für Tests und Vorführung (MOCK=1): ersetzt Supabase durch eine Datenbank im Speicher.
+ * Bildet die Teile der API nach, die die App nutzt, inklusive der RPC-Funktionen.
+ */
+import { summarize, x01VisitFromTotal } from '../domain/engine';
+import type { Game } from '../domain/types';
+
+type Row = Record<string, any>;
+const DB: Record<string, Row[]> = {};
+const KEY = 'dartclub.mockdb';
+
+function seed() {
+  const P = (id: string, name: string, kind: string, admin = false) => ({ id, name, kind, is_admin: admin, pin: '1234', pin_must_change: false, guest_day: null, archived: false, auth_user: 'u-' + id });
+  DB.teams = [
+    { id: 'odl', name: 'DC Alpakas Hille', league: 'ODL Division 1', need: 4, sort: 1 },
+    { id: 'mkla', name: 'DC Alpakas Hille', league: 'MKL A Liga', need: 4, sort: 2 },
+    { id: 'mklc', name: 'DC Alpakas Hille 2', league: 'MKL C Liga', need: 4, sort: 3 },
+  ];
+  DB.players = [P('p0', 'Gerrit', 'liga', true), P('p1', 'Jonas Brandt', 'liga'), P('p2', 'Sven Hartmann', 'liga'), P('p3', 'Lena Vogt', 'liga'), P('p4', 'Kai Rohlfing', 'liga'), P('p5', 'Frank Oevermann', 'mitglied')];
+  DB.team_members = [['odl', 'p0'], ['odl', 'p1'], ['odl', 'p2'], ['mkla', 'p0'], ['mkla', 'p3'], ['mklc', 'p3'], ['mklc', 'p4']].map(([team_id, player_id]) => ({ team_id, player_id }));
+  const day = (n: number, h = 19, m = 30) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(h, m, 0, 0); return d.toISOString(); };
+  DB.matches = [
+    { id: 'm1', team_id: 'odl', starts_at: day(3, 20, 0), home: true, opponent: 'DSC Warmsen', venue: 'DC Alpakas Hille Arena', address: 'Schulstraße 18a, 32479 Hille', competition: 'Liga' },
+    { id: 'm2', team_id: 'mkla', starts_at: day(5), home: false, opponent: 'Dart Devils Espelkamp', venue: 'Vereinsheim', address: 'Espelkamp', competition: 'Liga' },
+    { id: 'm3', team_id: 'mklc', starts_at: day(9), home: true, opponent: 'DC Börninghausen', venue: null, address: null, competition: 'Pokal' },
+  ];
+  DB.rsvps = [{ match_id: 'm1', player_id: 'p1', status: 'y' }, { match_id: 'm1', player_id: 'p2', status: 'm' }];
+  DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.tournaments = []; DB.tournament_results = [];
+  DB.devices = [];
+  // Verlauf: ein paar 501-Spiele pro Spieler über 60 Tage
+  let k = 0;
+  for (const [pid, base] of [['p0', 58], ['p1', 54], ['p2', 63], ['p3', 46]] as [string, number][]) {
+    for (let d = 60; d > 0; d -= 6) {
+      const g: Game = { id: `h${k++}`, type: 'x01', cfg: { start: 501, legs: 1, dout: true }, pids: [pid], visits: [], startedAt: '', inputMode: 'visit' };
+      const a = base + (60 - d) / 12 + ((k * 37) % 9) - 4;
+      while (true) {
+        const rest = g.visits.reduce((r, v) => r - v.score, 501);
+        if (rest <= 40 && rest % 2 === 0) { g.visits.push(x01VisitFromTotal(g, rest, 2, 2)); break; }
+        const sc = Math.min(Math.round(a + ((g.visits.length * 13 + k) % 30) - 15), rest - 32);
+        g.visits.push(x01VisitFromTotal(g, Math.max(0, [163, 166, 169, 172, 173, 175, 176, 178, 179].includes(sc) ? sc - 1 : sc)));
+      }
+      const at = new Date(); at.setDate(at.getDate() - d);
+      DB.games.push({ id: g.id, type: 'x01', cfg: g.cfg, source: 'training', tournament_id: null, complete: true, started_at: at.toISOString() });
+      DB.game_players.push({ game_id: g.id, player_id: pid, won: true, summary: summarize(g)[pid] });
+    }
+  }
+  DB.liga_stats = [{ id: 'l1', player_id: 'p0', team_id: 'odl', played_on: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), summary: { pts: 1503, darts: 81, f9p: 170, f9d: 9, n100: 3, n140: 1, n180: 0, coH: 3, coD: 8, hi: 64, best: 21, legsW: 3, legsP: 4 } }];
+  DB.app_settings = [{ key: 'club_code', value: 'ALPAKA' }];
+}
+
+function load() {
+  try { const s = localStorage.getItem(KEY); if (s) { Object.assign(DB, JSON.parse(s)); return; } } catch { /* neu */ }
+  seed();
+}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch { /* egal */ } };
+load();
+
+// ------------------------------------------------------------------ Sitzung
+let session: { uid: string } | null = (() => { try { const s = localStorage.getItem(KEY + '.session'); return s ? JSON.parse(s) : null; } catch { return null; } })();
+const setSession = (s: typeof session) => { session = s; try { localStorage.setItem(KEY + '.session', JSON.stringify(s)); } catch { /* egal */ } };
+const curPlayer = () => DB.players.find(p => p.auth_user === session?.uid && !p.archived);
+const isMember = () => !!curPlayer() || DB.devices.some(d => d.auth_user === session?.uid);
+const isAdmin = () => !!curPlayer()?.is_admin;
+const ok = (data: unknown) => ({ data, error: null });
+const err = (message: string, code = 'P0001') => ({ data: null, error: { message, code } });
+const tokens = new Map<string, string>();
+
+// ------------------------------------------------------------------ Abfragen
+const PUBLIC_PLAYER = ['id', 'name', 'kind', 'is_admin', 'pin_must_change', 'guest_day', 'archived'];
+class Query implements PromiseLike<any> {
+  private filters: ((r: Row) => boolean)[] = [];
+  private ord: { col: string; asc: boolean } | null = null;
+  private rng: [number, number] | null = null;
+  private op: 'select' | 'upsert' | 'update' | 'delete' = 'select';
+  private payload: any; private cols = '*';
+  constructor(private table: string) {}
+  select(cols = '*') { this.cols = cols; return this; }
+  order(col: string, o?: { ascending?: boolean }) { this.ord = { col, asc: o?.ascending !== false }; return this; }
+  range(a: number, b: number) { this.rng = [a, b]; return this; }
+  eq(c: string, v: unknown) { this.filters.push(r => r[c] === v); return this; }
+  gte(c: string, v: any) { this.filters.push(r => r[c] >= v); return this; }
+  match(m: Row) { for (const [k, v] of Object.entries(m)) this.eq(k, v); return this; }
+  single() { return this; }
+  upsert(row: Row) { this.op = 'upsert'; this.payload = row; return this; }
+  update(v: Row) { this.op = 'update'; this.payload = v; return this; }
+  delete() { this.op = 'delete'; return this; }
+  then<A, B>(res?: ((v: any) => A | PromiseLike<A>) | null, rej?: ((e: any) => B | PromiseLike<B>) | null) {
+    return Promise.resolve().then(() => this.run()).then(res, rej);
+  }
+  private run() {
+    if (!session) return err('JWT fehlt', '42501');
+    const t = (DB[this.table] ??= []);
+    if (this.op === 'select') {
+      if (!isMember()) return ok([]);
+      let rows = t.filter(r => this.filters.every(f => f(r)));
+      if (this.table === 'tournaments') rows = rows.filter(r => !r.deleted || this.filters.length);
+      if (this.ord) { const { col, asc } = this.ord; rows = [...rows].sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (asc ? 1 : -1)); }
+      if (this.rng) rows = rows.slice(this.rng[0], this.rng[1] + 1);
+      if (this.table === 'players') rows = rows.map(r => Object.fromEntries(PUBLIC_PLAYER.map(k => [k, r[k]])));
+      if (this.table === 'games' && this.cols.includes('game_players'))
+        rows = rows.map(g => ({ ...g, game_players: DB.game_players.filter(x => x.game_id === g.id) }));
+      return ok(rows);
+    }
+    const adminTables = ['teams', 'players', 'team_members', 'matches'];
+    if (adminTables.includes(this.table) && !isAdmin()) return err('Keine Berechtigung (RLS)', '42501');
+    if (!isMember()) return err('Keine Berechtigung (RLS)', '42501');
+    if (this.op === 'upsert') {
+      const keys = this.table === 'tournament_results' ? ['tournament_id', 'match_key'] : this.table === 'team_members' ? ['team_id', 'player_id'] : ['id'];
+      const i = t.findIndex(r => keys.every(k => r[k] === this.payload[k]));
+      if (i >= 0) t[i] = { ...t[i], ...this.payload }; else t.push({ ...this.payload });
+    } else if (this.op === 'update') {
+      t.filter(r => this.filters.every(f => f(r))).forEach(r => Object.assign(r, this.payload));
+    } else {
+      DB[this.table] = t.filter(r => !this.filters.every(f => f(r)));
+    }
+    save();
+    return ok(null);
+  }
+}
+
+// ------------------------------------------------------------------ RPC
+const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
+  login_names: a => (a.p_code === 'ALPAKA' ? ok(DB.players.filter(p => !p.archived && p.kind !== 'gast').map(p => ({ id: p.id, name: p.name }))) : err('Vereinscode falsch')),
+  whoami: () => ok({ player: curPlayer()?.id ?? null, admin: isAdmin(), device: DB.devices.find(d => d.auth_user === session?.uid)?.name ?? null }),
+  is_admin: () => ok(isAdmin()),
+  current_player: () => ok(curPlayer()?.id ?? null),
+  verify_pin: a => ok(DB.players.find(p => p.id === a.p_player)?.pin === a.p_pin),
+  set_pin: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet'); if (!/^\d{4,8}$/.test(a.p_new)) return err('PIN muss aus 4 bis 8 Ziffern bestehen'); p.pin = a.p_new; p.pin_must_change = false; return ok(null); },
+  reset_pin: a => { if (!isAdmin()) return err('nur für Admins', '42501'); const p = DB.players.find(x => x.id === a.p_player)!; p.pin = '1234'; p.pin_must_change = true; return ok(null); },
+  set_rsvp: a => {
+    const self = curPlayer()?.id === a.p_player;
+    if (!self && !isAdmin()) { if (!a.p_pin) return err('keine Berechtigung', '42501'); if (DB.players.find(p => p.id === a.p_player)?.pin !== a.p_pin) return ok('pin'); }
+    const m = DB.matches.find(x => x.id === a.p_match);
+    if (!m || !DB.team_members.some(t => t.team_id === m.team_id && t.player_id === a.p_player)) return err('nicht im Kader dieser Mannschaft');
+    DB.rsvps = DB.rsvps.filter(r => !(r.match_id === a.p_match && r.player_id === a.p_player));
+    if (a.p_status) DB.rsvps.push({ match_id: a.p_match, player_id: a.p_player, status: a.p_status });
+    return ok('ok');
+  },
+  create_player: a => {
+    if (a.p_kind === 'gast' ? !isMember() : !isAdmin()) return err('keine Berechtigung', '42501');
+    if (!DB.players.some(p => p.id === a.p_id)) {
+      DB.players.push({ id: a.p_id, name: a.p_name, kind: a.p_kind, is_admin: false, pin: a.p_kind === 'gast' ? null : '1234', pin_must_change: a.p_kind !== 'gast', guest_day: a.p_kind === 'gast' ? new Date().toISOString().slice(0, 10) : null, archived: false, auth_user: null });
+      if (a.p_kind === 'liga') for (const t of a.p_teams) DB.team_members.push({ team_id: t, player_id: a.p_id });
+    }
+    return ok(a.p_id);
+  },
+  convert_guest: a => { if (!isAdmin()) return err('nur für Admins', '42501'); const p = DB.players.find(x => x.id === a.p_player)!; Object.assign(p, { kind: 'mitglied', guest_day: null, pin: '1234', pin_must_change: true }); return ok(null); },
+  save_game: ({ p }) => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    if (DB.games.some(g => g.id === p.id)) return ok(null);
+    DB.games.push({ id: p.id, type: p.type, cfg: p.cfg, source: p.source, tournament_id: p.tournament_id, complete: p.complete, started_at: p.started_at, input_mode: p.input_mode });
+    for (const x of p.players) DB.game_players.push({ game_id: p.id, ...x });
+    for (const v of p.visits) DB.visits.push({ game_id: p.id, ...v });
+    if (p.result && p.tournament_id) {
+      const r = DB.tournament_results.find(x => x.tournament_id === p.tournament_id && x.match_key === p.match_key);
+      if (!r) DB.tournament_results.push({ tournament_id: p.tournament_id, match_key: p.match_key, ...p.result, game_id: p.id });
+      else if (r.la == null) Object.assign(r, p.result, { game_id: p.id });
+    }
+    return ok(null);
+  },
+};
+
+export const configured = true;
+export const anonKey = 'mock';
+export const sb = {
+  from: (t: string) => new Query(t),
+  rpc: (fn: string, args: any = {}) => Promise.resolve().then(() => {
+    if (!session && fn !== 'login_names') return err('JWT fehlt', '42501');
+    const r = RPC[fn]?.(args) ?? err('Unbekannte Funktion ' + fn);
+    save();
+    return r;
+  }),
+  auth: {
+    getSession: async () => ({ data: { session: session ? { access_token: session.uid } : null } }),
+    verifyOtp: async ({ token_hash }: { token_hash: string }) => {
+      const uid = tokens.get(token_hash);
+      if (!uid) return { error: { message: 'Token ungültig' } };
+      tokens.delete(token_hash); setSession({ uid }); return { error: null };
+    },
+    signOut: async () => { setSession(null); return { error: null }; },
+  },
+  channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+} as any;
+
+export async function invoke(name: string, body: any): Promise<{ ok: boolean; status: number; json: any }> {
+  const fail = (status: number, error: string) => ({ ok: false, status, json: { error } });
+  const tok = (uid: string) => { const t = crypto.randomUUID(); tokens.set(t, uid); return { ok: true, status: 200, json: { token_hash: t } }; };
+  if (name === 'pin-login') {
+    if (body.code !== 'ALPAKA') return fail(403, 'Vereinscode falsch');
+    const p = DB.players.find(x => x.id === body.player_id);
+    if (!p || p.pin !== body.pin) return fail(401, 'PIN falsch');
+    p.auth_user ??= 'u-' + p.id; save();
+    return tok(p.auth_user);
+  }
+  if (name === 'device-register') {
+    if (!isAdmin()) return fail(403, 'Nur Admins können Vereinsgeräte einrichten');
+    const uid = 'd-' + crypto.randomUUID();
+    DB.devices.push({ id: uid, name: body.name, auth_user: uid }); save();
+    return tok(uid);
+  }
+  return fail(404, 'unbekannt');
+}

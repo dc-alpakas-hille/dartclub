@@ -1,0 +1,254 @@
+/**
+ * Spiellogik. Der Spielstand wird immer aus den gespeicherten Aufnahmen neu berechnet
+ * (Replay). Rückgängig = letzte Aufnahme entfernen; es gibt keinen versteckten Zustand.
+ */
+import { checkoutRoute, onDouble } from './checkout';
+import { parseDart, validVisitScore } from './darts';
+import type {
+  AtcCfg, AtcSummary, BobSummary, CriCfg, CriSummary, Dart, Game, Summary, Visit, X01Cfg, X01Summary,
+} from './types';
+
+export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
+export const CT = [20, 19, 18, 17, 16, 15, 25];
+
+const nextSeq = (g: Game) => (g.visits.length ? g.visits[g.visits.length - 1].seq + 1 : 0);
+
+// ======================================================================= X01
+
+export interface X01Player { rest: number; legs: number; legDarts: number; legVisits: number; last: number | 'Bust' | null }
+export interface X01State { players: Record<string, X01Player>; leg: number; turn: number; winner: string | null }
+
+export function x01State(g: Game): X01State {
+  const c = g.cfg as X01Cfg;
+  const players: Record<string, X01Player> = {};
+  const reset = () => g.pids.forEach(p => (players[p] = { rest: c.start, legs: players[p]?.legs ?? 0, legDarts: 0, legVisits: 0, last: null }));
+  reset();
+  let leg = 0, turn = 0, winner: string | null = null;
+  for (const v of g.visits) {
+    const P = players[v.playerId];
+    P.legDarts += v.dartsThrown; P.legVisits++;
+    P.last = v.bust ? 'Bust' : v.score;
+    if (v.finish) {
+      P.legs++;
+      if (P.legs >= c.legs) { winner = v.playerId; P.rest = 0; break; }
+      leg++; reset(); turn = leg % g.pids.length; continue;
+    }
+    if (!v.bust) P.rest -= v.score;
+    turn = (g.pids.indexOf(v.playerId) + 1) % g.pids.length;
+  }
+  return { players, leg, turn, winner };
+}
+
+export type X01Check =
+  | { kind: 'invalid'; message: string }
+  | { kind: 'normal' | 'bust'; askDouble: boolean }
+  | { kind: 'finish'; minDarts: number; askDouble: boolean };
+
+/** Prüft eine als Summe eingegebene Aufnahme, bevor nachgefragt wird. */
+export function x01CheckTotal(g: Game, score: number): X01Check {
+  const c = g.cfg as X01Cfg, s = x01State(g), r = s.players[g.pids[s.turn]].rest;
+  if (!validVisitScore(score)) return { kind: 'invalid', message: `${score} ist mit drei Darts nicht möglich` };
+  const nr = r - score;
+  if (nr === 0 && (!c.dout || checkoutRoute(r)))
+    return { kind: 'finish', minDarts: c.dout ? checkoutRoute(r)!.length : score > 120 ? 3 : score > 60 ? 2 : 1, askDouble: c.dout };
+  const bust = nr < 0 || (c.dout && (nr === 1 || nr === 0));
+  return { kind: bust ? 'bust' : 'normal', askDouble: c.dout && onDouble(r) };
+}
+
+/** Aufnahme aus Summe. dartsUsed/doubleDarts stammen aus den Rückfragen. */
+export function x01VisitFromTotal(g: Game, score: number, dartsUsed = 3, doubleDarts = 0): Visit {
+  const chk = x01CheckTotal(g, score);
+  if (chk.kind === 'invalid') throw new Error(chk.message);
+  const s = x01State(g), pid = g.pids[s.turn], r = s.players[pid].rest;
+  const fin = chk.kind === 'finish', bust = chk.kind === 'bust';
+  return {
+    seq: nextSeq(g), playerId: pid, leg: s.leg, score: bust ? 0 : score,
+    dartsThrown: fin ? dartsUsed : 3, doubleDarts, bust, finish: fin, restBefore: r,
+  };
+}
+
+export interface X01DartsEval { sum: number; rest: number; state: 'open' | 'bust' | 'finish'; doubleDarts: number; used: number }
+
+/** Wertet Einzeldarts der laufenden Aufnahme aus. */
+export function x01EvalDarts(g: Game, darts: Dart[]): X01DartsEval {
+  const c = g.cfg as X01Cfg, s = x01State(g);
+  let r = s.players[g.pids[s.turn]].rest, sum = 0, dd = 0, used = 0;
+  for (const d of darts) {
+    const p = parseDart(d);
+    if (c.dout && onDouble(r)) dd++;
+    r -= p.v; sum += p.v; used++;
+    if (r === 0 && (!c.dout || p.m === 2)) return { sum, rest: 0, state: 'finish', doubleDarts: dd, used };
+    if (r < 0 || (c.dout && r <= 1)) return { sum, rest: r, state: 'bust', doubleDarts: dd, used };
+  }
+  return { sum, rest: r, state: 'open', doubleDarts: dd, used };
+}
+
+/** Aufnahme aus Einzeldarts; null, solange die Aufnahme noch offen ist. */
+export function x01VisitFromDarts(g: Game, darts: Dart[]): Visit | null {
+  const e = x01EvalDarts(g, darts);
+  if (e.state === 'open' && darts.length < 3) return null;
+  const s = x01State(g), pid = g.pids[s.turn];
+  return {
+    seq: nextSeq(g), playerId: pid, leg: s.leg, score: e.state === 'bust' ? 0 : e.sum, darts: [...darts],
+    dartsThrown: e.state === 'finish' ? e.used : 3, doubleDarts: e.doubleDarts,
+    bust: e.state === 'bust', finish: e.state === 'finish', restBefore: s.players[pid].rest,
+  };
+}
+
+function x01Summary(g: Game): Record<string, X01Summary> {
+  const out: Record<string, X01Summary> = {};
+  g.pids.forEach(p => (out[p] = { pts: 0, darts: 0, f9p: 0, f9d: 0, n100: 0, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 0 }));
+  const legVisits = new Map<string, number>(), legDarts = new Map<string, number>(), legsSeen = new Set<string>();
+  for (const v of g.visits) {
+    const s = out[v.playerId], k = v.playerId + ':' + v.leg;
+    const n = legVisits.get(k) ?? 0;
+    legsSeen.add(k);
+    s.pts += v.score; s.darts += v.dartsThrown; s.coD += v.doubleDarts;
+    if (n < 3) { s.f9p += v.score; s.f9d += v.dartsThrown; }
+    if (v.score === 180) s.n180++; else if (v.score >= 140) s.n140++; else if (v.score >= 100) s.n100++;
+    legVisits.set(k, n + 1);
+    legDarts.set(k, (legDarts.get(k) ?? 0) + v.dartsThrown);
+    if (v.finish) {
+      s.coH++; s.legsW++;
+      s.hi = Math.max(s.hi, v.restBefore ?? 0);
+      const ld = legDarts.get(k)!;
+      s.best = s.best ? Math.min(s.best, ld) : ld;
+    }
+  }
+  legsSeen.forEach(k => out[k.slice(0, k.lastIndexOf(':'))].legsP++);
+  return out;
+}
+
+// ======================================================================= Cricket
+
+export interface CriPlayer { m: Record<number, number>; pts: number; rounds: number; marks: number }
+export interface CriState { players: Record<string, CriPlayer>; turn: number; winner: string | null }
+
+function criApply(g: Game, st: Record<string, CriPlayer>, pid: string, darts: Dart[]) {
+  const P = st[pid];
+  for (const d of darts) {
+    const { n, m } = parseDart(d);
+    if (!m || !CT.includes(n)) continue;
+    P.marks += m;
+    const need = Math.max(0, 3 - P.m[n]), extra = m - Math.min(m, need);
+    P.m[n] = Math.min(3, P.m[n] + m);
+    if (extra > 0 && g.pids.some(q => q !== pid && st[q].m[n] < 3)) P.pts += extra * n;
+  }
+  P.rounds++;
+}
+
+export function criState(g: Game): CriState {
+  const c = g.cfg as CriCfg;
+  const players: Record<string, CriPlayer> = {};
+  g.pids.forEach(p => (players[p] = { m: Object.fromEntries(CT.map(t => [t, 0])), pts: 0, rounds: 0, marks: 0 }));
+  let turn = 0, winner: string | null = null;
+  for (const v of g.visits) {
+    criApply(g, players, v.playerId, v.darts ?? []);
+    const P = players[v.playerId];
+    if (CT.every(t => P.m[t] >= 3) && g.pids.every(q => players[q].pts <= P.pts)) { winner = v.playerId; break; }
+    if (g.pids.every(q => players[q].rounds >= c.rounds)) {
+      winner = [...g.pids].sort((a, b) => players[b].pts - players[a].pts || players[b].marks - players[a].marks)[0];
+      break;
+    }
+    turn = (g.pids.indexOf(v.playerId) + 1) % g.pids.length;
+  }
+  return { players, turn, winner };
+}
+
+export function criVisit(g: Game, darts: Dart[]): Visit {
+  const s = criState(g), pid = g.pids[s.turn];
+  const marks = darts.reduce((a, d) => { const p = parseDart(d); return a + (p.m && CT.includes(p.n) ? p.m : 0); }, 0);
+  return { seq: nextSeq(g), playerId: pid, leg: 0, score: marks, darts: [...darts], dartsThrown: 3, doubleDarts: 0, bust: false, finish: false };
+}
+
+// ======================================================================= Around the Clock / Bob's 27
+
+export interface HitPlayer { i: number; score: number; hits: number; darts: number; done: boolean; out: boolean }
+export interface HitState { players: Record<string, HitPlayer>; turn: number; winner: string | null; over: boolean }
+
+export function hitState(g: Game): HitState {
+  const players: Record<string, HitPlayer> = {};
+  g.pids.forEach(p => (players[p] = { i: 0, score: 27, hits: 0, darts: 0, done: false, out: false }));
+  const fin = (p: string) => players[p].done || players[p].out;
+  let turn = 0;
+  for (const v of g.visits) {
+    const P = players[v.playerId];
+    P.darts += v.dartsThrown;
+    if (g.type === 'atc') {
+      const k = Math.min(v.score, AT.length - P.i);
+      P.hits += k; P.i += k;
+      if (P.i >= AT.length) P.done = true;
+    } else {
+      const val = AT[P.i] === 25 ? 50 : AT[P.i] * 2;
+      P.hits += v.score; P.score += v.score ? v.score * val : -val; P.i++;
+      if (P.score <= 0) P.out = true; else if (P.i >= AT.length) P.done = true;
+    }
+    const at = g.pids.indexOf(v.playerId);
+    for (let k = 1; k <= g.pids.length; k++) {
+      const j = (at + k) % g.pids.length;
+      if (!fin(g.pids[j])) { turn = j; break; }
+    }
+  }
+  const over = g.pids.every(fin);
+  let winner: string | null = null;
+  if (over) {
+    winner = g.type === 'atc'
+      ? [...g.pids].sort((a, b) => players[a].darts - players[b].darts)[0]
+      : [...g.pids].sort((a, b) => Math.max(0, players[b].score) - Math.max(0, players[a].score))[0];
+  }
+  return { players, turn, winner, over };
+}
+
+/** Zielfeld als Dart-Notation, z. B. 'D5' oder 'S25' */
+export function hitTargetDart(g: Game, idx: number): Dart {
+  const n = AT[idx];
+  if (g.type === 'bob') return 'D' + n;
+  const v = (g.cfg as AtcCfg).v;
+  if (n === 25) return v === 'S' ? 'S25' : 'D25';
+  return v + n;
+}
+
+/** Treffer als Zahl (Summeneingabe) oder als Einzeldarts ('D5' = Treffer, 'M' = daneben). */
+export function hitVisit(g: Game, input: number | Dart[]): Visit {
+  const s = hitState(g), pid = g.pids[s.turn], P = s.players[pid];
+  const darts = Array.isArray(input) ? input : undefined;
+  let hits = Array.isArray(input) ? input.filter(d => d !== 'M').length : input;
+  let thrown = 3;
+  if (g.type === 'atc') {
+    const left = AT.length - P.i;
+    hits = Math.min(hits, left);
+    if (darts && hits === left) { let c = 0; thrown = darts.findIndex(d => d !== 'M' && ++c === left) + 1; }
+  }
+  return { seq: nextSeq(g), playerId: pid, leg: 0, score: hits, darts, dartsThrown: thrown, doubleDarts: 0, bust: false, finish: false, target: P.i };
+}
+
+// ======================================================================= Allgemein
+
+export function currentPlayer(g: Game): string {
+  if (g.type === 'x01') return g.pids[x01State(g).turn];
+  if (g.type === 'cri') return g.pids[criState(g).turn];
+  return g.pids[hitState(g).turn];
+}
+
+export function winnerOf(g: Game): string | null {
+  if (g.type === 'x01') return x01State(g).winner;
+  if (g.type === 'cri') return criState(g).winner;
+  return hitState(g).winner;
+}
+
+export function summarize(g: Game): Record<string, Summary> {
+  if (g.type === 'x01') return x01Summary(g);
+  if (g.type === 'cri') {
+    const s = criState(g);
+    return Object.fromEntries(g.pids.map(p => [p, { marks: s.players[p].marks, rounds: s.players[p].rounds, pts: s.players[p].pts } satisfies CriSummary]));
+  }
+  const s = hitState(g);
+  if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0 } satisfies AtcSummary]));
+  return Object.fromEntries(g.pids.map(p => [p, { score: Math.max(0, s.players[p].score), hits: s.players[p].hits, darts: s.players[p].darts, out: s.players[p].out ? 1 : 0 } satisfies BobSummary]));
+}
+
+/** Legs je Spieler, z. B. für Turnierergebnisse */
+export const legsOf = (g: Game) => x01State(g).players;
+
+/** Hat der Spieler im Spiel überhaupt geworfen? */
+export const threw = (g: Game, pid: string) => g.visits.some(v => v.playerId === pid);

@@ -1,0 +1,28 @@
+{
+  "name": "dartclub",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Vereins-App DC Alpakas Hille: Termine, Kader, Training, Turniere, Statistik",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "demo": "MOCK=1 vite",
+    "build:demo": "MOCK=1 BASE_PATH=./ vite build --outDir dist-demo"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "idb-keyval": "^6.2.2",
+    "lit-html": "^3.3.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^8.0.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-window": "^7.4.0",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1,0 +1,323 @@
+/**
+ * Zentraler Zustand der App.
+ * - Lädt alles Nötige aus Supabase und hält eine Kopie in IndexedDB (Start ohne Netz).
+ * - Änderungen werden sofort lokal angewandt und über eine Warteschlange (Outbox) an den
+ *   Server geschickt. Ohne Netz bleiben sie gespeichert und gehen später raus.
+ * - Realtime hält Zusagen, Turnierergebnisse usw. zwischen Geräten aktuell.
+ */
+import { del, get, set } from 'idb-keyval';
+import { summarize, winnerOf, legsOf } from '../domain/engine';
+import type { Tournament, TourResult } from '../domain/tournament';
+import type { Game, GameType, Summary } from '../domain/types';
+import { debounce, today, uuid, ymd } from '../lib/util';
+import { sb } from './supabase';
+
+export type Kind = 'liga' | 'mitglied' | 'gast';
+export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[] }
+export interface Team { id: string; name: string; league: string; need: number; sort: number }
+export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
+export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
+export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary }
+export interface Who { player: string | null; admin: boolean; device: string | null }
+export type Rsvp = 'y' | 'm' | 'n';
+
+export interface State {
+  who: Who | null;
+  teams: Team[]; players: Player[]; matches: Match[];
+  rsvps: Record<string, Rsvp>;                       // Schlüssel: matchId|playerId
+  games: GameRow[]; liga: LigaRow[];
+  tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
+  cur: Game | null;
+  online: boolean; pending: number; loadedAt: string | null;
+}
+
+export const S: State = {
+  who: null, teams: [], players: [], matches: [], rsvps: {}, games: [], liga: [],
+  tournaments: [], results: {}, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
+};
+
+// ------------------------------------------------------------------ Benachrichtigung
+const listeners = new Set<() => void>();
+export const subscribe = (f: () => void) => { listeners.add(f); return () => listeners.delete(f); };
+const persist = debounce(() => {
+  const { cur, online, pending, ...rest } = S; void online; void pending;
+  set('state', rest).catch(() => {});
+  set('cur', cur).catch(() => {});
+}, 400);
+export function emit() { listeners.forEach(f => f()); persist(); }
+
+export let toastHook: (msg: string) => void = () => {};
+export const setToastHook = (f: (m: string) => void) => { toastHook = f; };
+
+// ------------------------------------------------------------------ Hilfen
+export const me = () => (S.who?.player ? S.players.find(p => p.id === S.who!.player) ?? null : null);
+export const isAdmin = () => !!S.who?.admin;
+export const isDevice = () => !!S.who?.device;
+export const player = (id: string | null | undefined) => S.players.find(p => p.id === id);
+export const pname = (id: string | null | undefined) => player(id)?.name ?? '?';
+export const active = () => S.players.filter(p => !p.archived && (p.kind !== 'gast' || p.guestDay === today()));
+export const team = (id: string) => S.teams.find(t => t.id === id);
+
+// ------------------------------------------------------------------ Warteschlange
+type Op =
+  | { id: string; kind: 'rpc'; fn: string; args: Record<string, unknown> }
+  | { id: string; kind: 'upsert'; table: string; row: Record<string, unknown>; onConflict?: string }
+  | { id: string; kind: 'update'; table: string; match: Record<string, unknown>; values: Record<string, unknown> }
+  | { id: string; kind: 'delete'; table: string; match: Record<string, unknown> };
+type NewOp = Op extends infer O ? (O extends Op ? Omit<O, 'id'> : never) : never;
+
+let outbox: Op[] = [];
+let flushing = false;
+const saveOutbox = () => set('outbox', outbox).catch(() => {});
+
+function isNetworkError(e: { code?: string; message?: string } | null) {
+  return !!e && !e.code && /fetch|network|load failed|timeout/i.test(e.message ?? '');
+}
+
+async function exec(op: Op) {
+  switch (op.kind) {
+    case 'rpc': return (await sb.rpc(op.fn, op.args)).error;
+    case 'upsert': return (await sb.from(op.table).upsert(op.row, { onConflict: op.onConflict })).error;
+    case 'update': return (await sb.from(op.table).update(op.values).match(op.match)).error;
+    case 'delete': return (await sb.from(op.table).delete().match(op.match)).error;
+  }
+}
+
+export async function flush() {
+  if (flushing || !S.who) return;
+  flushing = true;
+  try {
+    while (outbox.length) {
+      if (!navigator.onLine) break;
+      const err = await exec(outbox[0]);
+      if (err && isNetworkError(err)) { setTimeout(flush, 15000); break; }
+      if (err) toastHook('Konnte nicht gespeichert werden: ' + err.message);
+      outbox.shift();
+      S.pending = outbox.length; saveOutbox(); emit();
+    }
+  } finally { flushing = false; }
+}
+
+function queue(op: NewOp) {
+  outbox.push({ ...op, id: uuid() } as Op);
+  S.pending = outbox.length;
+  saveOutbox(); emit(); void flush();
+}
+
+/** Für Aktionen, die eine sofortige Antwort brauchen (Admin, PIN) */
+async function online<T = unknown>(p: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
+  if (!navigator.onLine) throw new Error('Keine Internetverbindung. Bitte später nochmal versuchen.');
+  const { data, error } = await p;
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+
+// ------------------------------------------------------------------ Laden
+async function all<T>(make: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await make(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+const localDate = (iso: string) => ymd(new Date(iso));
+
+async function loadPlayers() {
+  const [players, members] = await Promise.all([
+    all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived').order('name').range(a, b)),
+    all<any>((a, b) => sb.from('team_members').select('team_id,player_id').range(a, b)),
+  ]);
+  S.players = players.map(p => ({
+    id: p.id, name: p.name, kind: p.kind, isAdmin: p.is_admin, mustChange: p.pin_must_change, guestDay: p.guest_day,
+    archived: p.archived, teams: members.filter(m => m.player_id === p.id).map(m => m.team_id),
+  }));
+}
+async function loadMatches() {
+  const since = new Date(Date.now() - 60 * 864e5).toISOString();
+  const [matches, rsvps] = await Promise.all([
+    all<any>((a, b) => sb.from('matches').select('*').gte('starts_at', since).order('starts_at').range(a, b)),
+    all<any>((a, b) => sb.from('rsvps').select('match_id,player_id,status').range(a, b)),
+  ]);
+  S.matches = matches.map(m => ({ id: m.id, teamId: m.team_id, startsAt: m.starts_at, home: m.home, opponent: m.opponent, venue: m.venue, address: m.address, competition: m.competition }));
+  S.rsvps = Object.fromEntries(rsvps.map(r => [r.match_id + '|' + r.player_id, r.status]));
+}
+async function loadGames() {
+  const rows = await all<any>((a, b) => sb.from('games')
+    .select('id,type,started_at,source,tournament_id,complete,game_players(player_id,won,summary)').order('started_at').range(a, b));
+  const fresh: GameRow[] = rows.map(g => ({
+    id: g.id, type: g.type, date: localDate(g.started_at), source: g.source, tournamentId: g.tournament_id, complete: g.complete,
+    pl: Object.fromEntries(g.game_players.map((x: any) => [x.player_id, { summary: x.summary, won: x.won }])),
+  }));
+  // Lokal gespeicherte, noch nicht hochgeladene Spiele behalten
+  const known = new Set(fresh.map(g => g.id));
+  S.games = [...fresh, ...S.games.filter(g => !known.has(g.id) && outbox.some(o => o.kind === 'rpc' && (o.args.p as any)?.id === g.id))];
+  const liga = await all<any>((a, b) => sb.from('liga_stats').select('*').range(a, b));
+  S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary }));
+}
+async function loadTournaments() {
+  const [ts, rs] = await Promise.all([
+    all<any>((a, b) => sb.from('tournaments').select('*').eq('deleted', false).order('played_on', { ascending: false }).range(a, b)),
+    all<any>((a, b) => sb.from('tournament_results').select('*').range(a, b)),
+  ]);
+  S.tournaments = ts.map(t => ({ id: t.id, name: t.name, date: t.played_on, cfg: t.config, entrants: t.entrants, createdBy: t.created_by }));
+  S.results = {};
+  for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb };
+}
+async function loadTeams() {
+  const { data, error } = await sb.from('teams').select('id,name,league,need,sort').order('sort');
+  if (error) throw new Error(error.message);
+  S.teams = data ?? [];
+}
+
+const loaders: Record<string, () => Promise<void>> = {
+  players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams,
+};
+const pendingRefresh = new Set<string>();
+const doRefresh = debounce(async () => {
+  const parts = [...pendingRefresh]; pendingRefresh.clear();
+  try { await Promise.all(parts.map(p => loaders[p]())); emit(); } catch { /* nächster Versuch beim nächsten Ereignis */ }
+}, 700);
+export const refresh = (part: keyof typeof loaders) => { pendingRefresh.add(part); doRefresh(); };
+
+export async function loadAll() {
+  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments()]);
+  S.loadedAt = new Date().toISOString();
+  emit();
+}
+
+/** Zustand aus dem Gerätespeicher holen (für Start ohne Netz) */
+export async function restore() {
+  try {
+    const [st, cur, ob] = await Promise.all([get('state'), get('cur'), get('outbox')]);
+    if (st) Object.assign(S, st);
+    if (cur) S.cur = cur;
+    if (ob) { outbox = ob; S.pending = outbox.length; }
+  } catch { /* Gerätespeicher nicht verfügbar */ }
+}
+export async function clearLocal() { outbox = []; await Promise.all([del('state'), del('cur'), del('outbox')]); }
+
+let channel: ReturnType<typeof sb.channel> | null = null;
+export function realtime() {
+  if (channel) return;
+  const map: [string, keyof typeof loaders][] = [
+    ['rsvps', 'matches'], ['matches', 'matches'], ['players', 'players'], ['team_members', 'players'],
+    ['tournaments', 'tournaments'], ['tournament_results', 'tournaments'], ['game_players', 'games'],
+  ];
+  channel = sb.channel('club');
+  for (const [table, part] of map)
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh(part));
+  channel.subscribe();
+}
+
+addEventListener('online', () => { S.online = true; emit(); void flush(); });
+addEventListener('offline', () => { S.online = false; emit(); });
+
+// ------------------------------------------------------------------ Aktionen
+export function setRsvp(matchId: string, pid: string, status: Rsvp | null) {
+  const k = matchId + '|' + pid;
+  if (status) S.rsvps[k] = status; else delete S.rsvps[k];
+  queue({ kind: 'rpc', fn: 'set_rsvp', args: { p_match: matchId, p_player: pid, p_status: status } });
+}
+/** Zusage vom Vereinsgerät mit PIN: braucht Netz, Antwort 'ok' oder 'pin' */
+export async function setRsvpWithPin(matchId: string, pid: string, status: Rsvp | null, pin: string) {
+  const r = await online(sb.rpc('set_rsvp', { p_match: matchId, p_player: pid, p_status: status, p_pin: pin }));
+  if (r === 'ok') { const k = matchId + '|' + pid; if (status) S.rsvps[k] = status; else delete S.rsvps[k]; emit(); }
+  return r as 'ok' | 'pin';
+}
+export const verifyPin = (pid: string, pin: string) => online<boolean>(sb.rpc('verify_pin', { p_player: pid, p_pin: pin }));
+export const setPin = async (pin: string) => { await online(sb.rpc('set_pin', { p_new: pin })); const m = me(); if (m) m.mustChange = false; emit(); };
+export const resetPin = (pid: string) => online(sb.rpc('reset_pin', { p_player: pid }));
+
+export function createGuest(name: string): string {
+  const id = uuid();
+  S.players.push({ id, name, kind: 'gast', isAdmin: false, mustChange: false, guestDay: today(), archived: false, teams: [] });
+  queue({ kind: 'rpc', fn: 'create_player', args: { p_id: id, p_name: name, p_kind: 'gast', p_teams: [] } });
+  return id;
+}
+export async function createPlayer(name: string, kind: Kind, teams: string[]) {
+  await online(sb.rpc('create_player', { p_id: uuid(), p_name: name, p_kind: kind, p_teams: teams }));
+  await loadPlayers(); emit();
+}
+export async function convertGuest(pid: string) { await online(sb.rpc('convert_guest', { p_player: pid })); await loadPlayers(); emit(); }
+export function setMember(pid: string, teamId: string, on: boolean) {
+  const p = player(pid)!;
+  p.teams = on ? [...new Set([...p.teams, teamId])] : p.teams.filter(t => t !== teamId);
+  const kind: Kind = p.teams.length ? 'liga' : 'mitglied';
+  if (p.kind !== kind) { p.kind = kind; queue({ kind: 'update', table: 'players', match: { id: pid }, values: { kind } }); }
+  queue(on ? { kind: 'upsert', table: 'team_members', row: { team_id: teamId, player_id: pid } }
+           : { kind: 'delete', table: 'team_members', match: { team_id: teamId, player_id: pid } });
+}
+export function updatePlayer(pid: string, values: { archived?: boolean; is_admin?: boolean; name?: string }) {
+  const p = player(pid)!;
+  if (values.archived !== undefined) p.archived = values.archived;
+  if (values.is_admin !== undefined) p.isAdmin = values.is_admin;
+  if (values.name !== undefined) p.name = values.name;
+  queue({ kind: 'update', table: 'players', match: { id: pid }, values });
+}
+
+export function saveMatch(m: Match) {
+  const i = S.matches.findIndex(x => x.id === m.id);
+  if (i >= 0) S.matches[i] = m; else S.matches.push(m);
+  S.matches.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  queue({ kind: 'upsert', table: 'matches', row: { id: m.id, team_id: m.teamId, starts_at: m.startsAt, home: m.home, opponent: m.opponent, venue: m.venue, address: m.address, competition: m.competition, updated_at: new Date().toISOString() } });
+}
+export function deleteMatch(id: string) {
+  S.matches = S.matches.filter(m => m.id !== id);
+  queue({ kind: 'delete', table: 'matches', match: { id } });
+}
+
+// ------------------------------------------------------------------ Spiele
+export function setCur(g: Game | null) { S.cur = g; emit(); }
+
+/** Spiel abschließen und speichern. complete=false: vorzeitig beendet. */
+export function finishGame(g: Game, complete: boolean) {
+  const sums = summarize(g), win = complete ? winnerOf(g) : null;
+  const pids = g.pids.filter(p => g.visits.some(v => v.playerId === p));
+  if (!pids.length) return null;
+  const allDarts = g.visits.every(v => v.darts), noDarts = g.visits.every(v => !v.darts);
+  const payload: Record<string, unknown> = {
+    id: g.id, type: g.type, cfg: g.cfg, source: g.tournament ? 'tournament' : 'training',
+    tournament_id: g.tournament?.id ?? null, match_key: g.tournament?.matchKey ?? null, winner: win,
+    started_at: g.startedAt, ended_at: new Date().toISOString(), complete,
+    input_mode: allDarts ? 'darts' : noDarts ? 'visit' : null, device: S.who?.device ?? null,
+    players: pids.map(p => ({ player_id: p, seat: g.pids.indexOf(p), won: p === win, summary: sums[p] })),
+    visits: g.visits.map(v => ({
+      seq: v.seq, player_id: v.playerId, leg: v.leg, score: v.score, darts: v.darts ?? null, darts_thrown: v.dartsThrown,
+      double_darts: v.doubleDarts, bust: v.bust, finish: v.finish, rest_before: v.restBefore ?? null, target: v.target ?? null,
+    })),
+  };
+  if (g.tournament && complete && g.type === 'x01') {
+    const L = legsOf(g), [pa, pb] = g.pids;
+    payload.result = { pa, pb, la: L[pa].legs, lb: L[pb].legs };
+    const r = (S.results[g.tournament.id] ??= {});
+    r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la: L[pa].legs, lb: L[pb].legs, board: null };
+  }
+  S.games.push({
+    id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete,
+    pl: Object.fromEntries(pids.map(p => [p, { summary: sums[p], won: p === win }])),
+  });
+  queue({ kind: 'rpc', fn: 'save_game', args: { p: payload } });
+  return win;
+}
+
+// ------------------------------------------------------------------ Turniere
+export function createTournament(t: Tournament) {
+  S.tournaments.unshift(t);
+  queue({ kind: 'upsert', table: 'tournaments', row: { id: t.id, name: t.name, played_on: t.date, config: t.cfg, entrants: t.entrants, created_by: S.who?.player ?? null } });
+}
+export function deleteTournament(id: string) {
+  S.tournaments = S.tournaments.filter(t => t.id !== id);
+  queue({ kind: 'update', table: 'tournaments', match: { id }, values: { deleted: true } });
+}
+export function setResult(tid: string, key: string, pa: string, pb: string, la: number, lb: number) {
+  (S.results[tid] ??= {})[key] = { key, pa, pb, la, lb, board: null };
+  queue({ kind: 'upsert', table: 'tournament_results', row: { tournament_id: tid, match_key: key, pa, pb, la, lb, board: null, updated_at: new Date().toISOString() }, onConflict: 'tournament_id,match_key' });
+}
+export function callBoard(tid: string, key: string, board: number, pa: string, pb: string) {
+  const r = (S.results[tid] ??= {});
+  r[key] = { ...(r[key] ?? { key, la: null, lb: null }), board, pa, pb };
+  queue({ kind: 'upsert', table: 'tournament_results', row: { tournament_id: tid, match_key: key, board, pa, pb }, onConflict: 'tournament_id,match_key' });
+}

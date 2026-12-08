@@ -1,0 +1,13 @@
+# Supabase-CLI-Konfiguration (nur das Nötigste; alles andere sind Standardwerte)
+project_id = "dartclub"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+# Die Anmeldung läuft über diese Funktion, daher ohne vorherigen Login erreichbar
+[functions.pin-login]
+verify_jwt = false
+
+[functions.device-register]
+verify_jwt = true

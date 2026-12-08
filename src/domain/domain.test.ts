@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { checkoutRoute } from './checkout';
+import {
+  criState, criVisit, hitState, hitTargetDart, hitVisit, summarize, winnerOf,
+  x01CheckTotal, x01EvalDarts, x01State, x01VisitFromDarts, x01VisitFromTotal,
+} from './engine';
+import { derive, readyMatches, suggestBo, type TourCfg, type TourResult } from './tournament';
+import type { Game, X01Summary } from './types';
+
+const x01 = (pids = ['a'], start = 301, legs = 1, dout = true): Game =>
+  ({ id: 'g', type: 'x01', cfg: { start, legs, dout }, pids, visits: [], startedAt: '', inputMode: 'visit' });
+
+describe('Checkout-Wege', () => {
+  it('kennt die Klassiker', () => {
+    expect(checkoutRoute(170)).toEqual(['T20', 'T20', 'Bull']);
+    expect(checkoutRoute(100)).toEqual(['T20', 'D20']);
+    expect(checkoutRoute(40)).toEqual(['D20']);
+    expect(checkoutRoute(169)).toBeNull();
+    expect(checkoutRoute(1)).toBeNull();
+  });
+});
+
+describe('X01 mit Summeneingabe', () => {
+  it('zählt runter, erkennt Bust und Finish', () => {
+    const g = x01();
+    g.visits.push(x01VisitFromTotal(g, 180));
+    expect(x01State(g).players.a.rest).toBe(121);
+    expect(x01CheckTotal(g, 140).kind).toBe('bust');
+    g.visits.push(x01VisitFromTotal(g, 140));
+    expect(x01State(g).players.a.rest).toBe(121);
+    const chk = x01CheckTotal(g, 121);
+    expect(chk).toMatchObject({ kind: 'finish', minDarts: 3 });
+    g.visits.push(x01VisitFromTotal(g, 121, 3, 1));
+    expect(winnerOf(g)).toBe('a');
+    const s = summarize(g).a as X01Summary;
+    expect(s).toMatchObject({ pts: 301, darts: 9, n180: 1, coH: 1, coD: 1, hi: 121, best: 9, legsW: 1, legsP: 1 });
+  });
+  it('lehnt unmögliche Aufnahmen ab', () => {
+    expect(x01CheckTotal(x01(), 179).kind).toBe('invalid');
+  });
+  it('wechselt Spieler und Legs korrekt', () => {
+    const g = x01(['a', 'b'], 101, 2);
+    g.visits.push(x01VisitFromTotal(g, 60));
+    g.visits.push(x01VisitFromTotal(g, 1));
+    g.visits.push(x01VisitFromTotal(g, 41, 2, 1));            // a checkt 41
+    const s = x01State(g);
+    expect(s.players.a.legs).toBe(1);
+    expect(s.leg).toBe(1);
+    expect(g.pids[s.turn]).toBe('b');                         // b beginnt Leg 2
+    expect(s.players.b.rest).toBe(101);
+  });
+});
+
+describe('X01 mit Einzeldarts', () => {
+  it('erkennt Finish nur auf Doppel und zählt Darts aufs Doppel', () => {
+    const g = x01(['a'], 61);
+    expect(x01EvalDarts(g, ['S20'])).toMatchObject({ state: 'open', rest: 41 });
+    expect(x01VisitFromDarts(g, ['S20'])).toBeNull();
+    const v = x01VisitFromDarts(g, ['S1', 'S20', 'D20'])!;
+    expect(v).toMatchObject({ finish: true, score: 61, dartsThrown: 3, doubleDarts: 1, darts: ['S1', 'S20', 'D20'] });
+  });
+  it('beendet die Aufnahme sofort bei Bust', () => {
+    const g = x01(['a'], 40);
+    const v = x01VisitFromDarts(g, ['S20', 'S19'])!;
+    expect(v).toMatchObject({ bust: true, score: 0, doubleDarts: 2 });
+  });
+  it('Finish mit dem ersten Dart', () => {
+    const g = x01(['a'], 50);
+    expect(x01VisitFromDarts(g, ['D25'])).toMatchObject({ finish: true, dartsThrown: 1, doubleDarts: 1 });
+  });
+  it('Single Out', () => {
+    const g = x01(['a'], 20, 1, false);
+    expect(x01VisitFromDarts(g, ['S20'])).toMatchObject({ finish: true, doubleDarts: 0 });
+  });
+});
+
+describe('Cricket', () => {
+  it('schließt Felder und punktet nur auf offenen Feldern des Gegners', () => {
+    const g: Game = { id: 'c', type: 'cri', cfg: { rounds: 20 }, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'darts' };
+    g.visits.push(criVisit(g, ['T20', 'T20', 'M']));
+    expect(criState(g).players.a).toMatchObject({ pts: 60, marks: 6 });
+    g.visits.push(criVisit(g, ['T20', 'S5', 'M']));
+    g.visits.push(criVisit(g, ['T20', 'M', 'M']));
+    expect(criState(g).players.a.pts).toBe(60);              // b hat 20 geschlossen
+  });
+});
+
+describe('Around the Clock und Bob\'s 27', () => {
+  it('ATC: Einzeldarts zählen bis zum Ende, Darts am Schluss genau', () => {
+    const g: Game = { id: 't', type: 'atc', cfg: { v: 'D' }, pids: ['a'], visits: [], startedAt: '', inputMode: 'darts' };
+    for (let i = 0; i < 6; i++) g.visits.push(hitVisit(g, 3));
+    g.visits.push(hitVisit(g, 2));                             // 20 Felder geschafft
+    expect(hitTargetDart(g, hitState(g).players.a.i)).toBe('D25');
+    g.visits.push(hitVisit(g, ['M', 'D25', 'M']));
+    expect(hitState(g).players.a).toMatchObject({ done: true, darts: 23 });
+    expect(winnerOf(g)).toBe('a');
+  });
+  it("Bob's 27: raus bei 0", () => {
+    const g: Game = { id: 'b', type: 'bob', cfg: {}, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(hitVisit(g, 0));   // 27-2 = 25
+    g.visits.push(hitVisit(g, 0));   // 25-4 = 21
+    g.visits.push(hitVisit(g, 0));   // 21-6 = 15
+    g.visits.push(hitVisit(g, 0));   // 15-8 = 7
+    g.visits.push(hitVisit(g, 0));   // 7-10 → raus
+    expect(hitState(g).players.a.out).toBe(true);
+    expect(summarize(g).a).toMatchObject({ score: 0, out: 1 });
+  });
+});
+
+describe('Turniere', () => {
+  const cfg = (fmt: TourCfg['fmt'], n: number): TourCfg => ({ fmt, groups: 2, adv: 2, bo: suggestBo(n), start: 501, dout: true, boards: 2, seed: 'avg' });
+  const play = (t: Parameters<typeof derive>[0]) => {
+    const res = new Map<string, TourResult>();
+    for (let k = 0; k < 200; k++) {
+      const v = derive(t, res), m = readyMatches(v)[0];
+      if (!m) return v;
+      const w = (m.bo + 1) / 2;
+      res.set(m.key, { key: m.key, la: w, lb: k % w, board: null, pa: m.a, pb: m.b });
+    }
+    throw new Error('endet nicht');
+  };
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => 'p' + i);
+  it('K.-o. mit Freilosen', () => {
+    const v = play({ id: 't', name: 'T', date: '', cfg: cfg('ko', 11), entrants: ids(11) });
+    expect(v.done).toBe(true);
+    expect(v.matches.filter(m => m.bye)).toHaveLength(5);
+    expect(v.champ).toBe('p0');                               // Spieler a gewinnt immer → Setzplatz 1
+  });
+  it('Gruppen + K.-o. und Jeder gegen jeden', () => {
+    expect(play({ id: 't', name: 'T', date: '', cfg: cfg('grp', 8), entrants: ids(8) }).done).toBe(true);
+    const liga = play({ id: 't', name: 'T', date: '', cfg: cfg('liga', 5), entrants: ids(5) });
+    expect(liga.matches).toHaveLength(10);
+    expect(liga.done).toBe(true);
+  });
+  it('ignoriert Ergebnisse, die nicht mehr zur Paarung passen', () => {
+    const t = { id: 't', name: 'T', date: '', cfg: cfg('ko', 4), entrants: ids(4) };
+    const res = new Map<string, TourResult>([['k0-0', { key: 'k0-0', la: 3, lb: 0, board: null, pa: 'x', pb: 'y' }]]);
+    expect(derive(t, res).matches[0].win).toBeNull();
+  });
+});

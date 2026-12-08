@@ -1,0 +1,290 @@
+import { html, nothing, type TemplateResult } from 'lit-html';
+import { checkoutRoute } from '../../domain/checkout';
+import { dartLabel } from '../../domain/darts';
+import {
+  AT, CT, criState, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, summarize, winnerOf,
+  x01CheckTotal, x01EvalDarts, x01State, x01VisitFromDarts, x01VisitFromTotal,
+} from '../../domain/engine';
+import type { AtcCfg, CriCfg, Dart, Game, GameType, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
+import { S, active, emit, finishGame, me, pname, setCur } from '../../data/store';
+import { fmt, uuid } from '../../lib/util';
+import { U, choose, rerender, toast } from '../core';
+import { addGuest, confirmPlayer } from '../players';
+
+export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27" };
+const GD: Record<GameType, string> = {
+  x01: '301, 501 oder 701. Checkout-Vorschläge, Double Out.',
+  cri: '15 bis 20 und Bull schließen, Punkte auf offene Felder. Statistik: Marks pro Runde.',
+  atc: '1 bis 20 und Bull der Reihe nach, wahlweise nur Doppel oder Triple.',
+  bob: 'Start mit 27 Punkten, jede Runde ein Doppel. Treffer bringen Punkte, Fehlrunden kosten sie.',
+};
+
+// ------------------------------------------------------------------ Einstellungen je Gerät
+const MODE_KEY = 'dartclub.input';
+export const inputMode = (): InputMode => { try { return (localStorage.getItem(MODE_KEY) as InputMode) || 'visit'; } catch { return 'visit'; } };
+export const setInputMode = (m: InputMode) => { try { localStorage.setItem(MODE_KEY, m); } catch { /* egal */ } };
+
+const T = () => (U.tr ??= {
+  gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1,
+  cfg: { x01: { start: 501, legs: 1, dout: true }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {} } as Record<GameType, any>,
+});
+
+// ------------------------------------------------------------------ Spielablauf
+function persist(g: Game) { S.cur = g; emit(); }
+
+function afterVisit(g: Game) {
+  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : hitState(g).over;
+  if (!done) return persist(g);
+  S.cur = null;                                   // erst Spiel schließen, dann speichern (löst Neuzeichnen aus)
+  U.result = { g, win: winnerOf(g) };
+  finishGame(g, true);
+  setCur(null);
+}
+
+function push(g: Game, v: Visit) {
+  g.visits.push(v); g.buf = [];
+  if (g.type === 'x01') {
+    if (v.finish) {
+      const s = x01State(g);
+      if (!s.winner) toast(`${pname(v.playerId)} gewinnt das Leg`);
+    } else if (v.bust) toast('Überworfen');
+  }
+  afterVisit(g);
+}
+
+/** Rückgängig: entfernt immer den zuletzt eingegebenen Dart bzw. die letzte Aufnahme */
+function undo(g: Game) {
+  if (g.buf?.length) { g.buf.pop(); return persist(g); }
+  const v = g.visits.pop();
+  if (!v) { toast('Nichts rückgängig zu machen'); return; }
+  if (v.darts && v.darts.length) g.buf = v.darts.slice(0, -1);
+  T().inp = '';
+  persist(g);
+}
+
+async function x01Total(g: Game, score: number) {
+  const chk = x01CheckTotal(g, score);
+  if (chk.kind === 'invalid') return toast(chk.message);
+  const r = x01State(g).players[currentPlayer(g)].rest;
+  let used = 3, dd = 0;
+  if (chk.kind === 'finish') {
+    const u = await choose(`Check! ${r} ausgemacht`, 'Wie viele Darts hast du für diese Aufnahme gebraucht?',
+      [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n < chk.minDarts })), true);
+    if (u === null) return;
+    used = u;
+    if (chk.askDouble) {
+      const d = await choose('Darts aufs Doppel', `Wie viele dieser ${used} Darts gingen aufs Doppel (mit dem Treffer)?`,
+        [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n > used })), true);
+      if (d === null) return;
+      dd = d;
+    }
+  } else if (chk.askDouble) {
+    const d = await choose(`${chk.kind === 'bust' ? 'Überworfen. ' : ''}Darts aufs Doppel?`, `Du standest auf ${r}. Wie viele Darts gingen aufs Doppel?`,
+      [0, 1, 2, 3].map(n => ({ v: n, l: String(n) })), true);
+    if (d === null) return;
+    dd = d;
+  }
+  T().inp = '';
+  push(g, x01VisitFromTotal(g, score, used, dd));
+}
+
+function addDart(g: Game, d: Dart) {
+  const buf = (g.buf ??= []);
+  if (g.type === 'x01') {
+    buf.push(d);
+    const v = x01VisitFromDarts(g, buf);
+    if (v) push(g, v); else persist(g);
+    return;
+  }
+  if (g.type === 'cri') { if (buf.length < 3) { buf.push(d); persist(g); } return; }
+  // ATC / Bob: Treffer oder daneben
+  buf.push(d);
+  const P = hitState(g).players[currentPlayer(g)];
+  const hits = buf.filter(x => x !== 'M').length;
+  if (buf.length >= 3 || (g.type === 'atc' && P.i + hits >= AT.length)) push(g, hitVisit(g, buf));
+  else persist(g);
+}
+
+function newGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament']): Game {
+  return { id: uuid(), type, cfg: { ...cfg }, pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, buf: [] };
+}
+export function startGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament']) {
+  U.result = null; T().inp = '';
+  setCur(newGame(type, cfg, pids, tournament));
+}
+
+// ------------------------------------------------------------------ Ansichten
+function setupView() {
+  const t = T(), c = t.cfg[t.gt], mine = me();
+  const seg = (k: string, vals: [unknown, string][]) => html`<div class="seg sel">${vals.map(([v, l]) =>
+    html`<button class=${c[k] === v ? 'on' : ''} @click=${() => { c[k] = v; rerender(); }}>${l}</button>`)}</div>`;
+  const opts: Record<GameType, TemplateResult> = {
+    x01: html`<div><label>Startpunkte</label>${seg('start', [[301, '301'], [501, '501'], [701, '701']])}</div>
+      <div><label>Legs zum Sieg</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [5, '5']])}</div>
+      <div><label>Finish</label>${seg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>`,
+    cri: html`<div><label>Rundenlimit</label>${seg('rounds', [[10, '10'], [20, '20'], [99, 'ohne']])}</div>`,
+    atc: html`<div><label>Zielfelder</label>${seg('v', [['S', 'Ganzes Segment'], ['D', 'Nur Doppel'], ['T', 'Nur Triple']])}</div>`,
+    bob: html`<p class="mut small">Feste Regeln: D1 bis D20, dann Bull.</p>`,
+  };
+  const toggle = async (pid: string) => {
+    const i = t.sel.indexOf(pid);
+    if (i >= 0) { t.sel.splice(i, 1); return rerender(); }
+    if (t.sel.length >= 4) return toast('Maximal 4 Spieler');
+    if (await confirmPlayer(pid)) { t.sel.push(pid); rerender(); }
+  };
+  const mode = inputMode();
+  return html`<div class="head"><h2>Training</h2><span class="mut small">${mine ? 'Angemeldet als ' + mine.name : 'Vereinsgerät: jeder Spieler bestätigt mit seiner PIN'}</span></div>
+    <div class="games">${(Object.keys(GN) as GameType[]).map(k => html`<button class="gc card ${t.gt === k ? 'on' : ''}" @click=${() => { t.gt = k; rerender(); }}><h3>${GN[k]}</h3><p>${GD[k]}</p></button>`)}</div>
+    <div class="card" style="margin-top:12px"><div class="opt">${opts[t.gt as GameType]}
+      ${t.gt !== 'cri' ? html`<div><label>Eingabe</label><div class="seg sel">
+        <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt${t.gt === 'x01' ? ' (z. B. 60)' : ''}</button>
+        <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln${t.gt === 'x01' ? ' (z. B. T20)' : ''}</button></div>
+        <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Bei Einzeldarts erkennt die App Checkout und Darts aufs Doppel selbst.' : ''}</p></div>` : nothing}
+      <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
+        ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
+        <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button></div></div>
+      <div><button class="pri wide" ?disabled=${!t.sel.length} @click=${() => startGame(t.gt, t.cfg[t.gt], t.sel)}>Spiel starten</button></div></div></div>`;
+}
+
+const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
+  const s: any = sum[p];
+  if (g.type === 'x01') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · ${s.darts} Darts`;
+  if (g.type === 'cri') return `MPR ${fmt(s.rounds ? s.marks / s.rounds : NaN, 2)} · Runde ${s.rounds}`;
+  return `${s.hits} Treffer · ${s.darts} Darts`;
+};
+
+function dartsPad(g: Game) {
+  const t = T(), mod = t.mod as 1 | 2 | 3;
+  const tap = (n: number) => { const m = n === 25 && mod === 3 ? 2 : mod; t.mod = 1; addDart(g, n === 0 ? 'M' : ['', 'S', 'D', 'T'][m] + n); };
+  return html`<div class="mods">${[[1, 'Single'], [2, 'Double'], [3, 'Triple']].map(([m, l]) =>
+      html`<button class=${mod === m ? 'on' : ''} @click=${() => { t.mod = mod === m ? 1 : m; rerender(); }}>${l}</button>`)}</div>
+    <div class="dgrid">${Array.from({ length: 20 }, (_, i) => i + 1).map(n => html`<button @click=${() => tap(n)}>${n}</button>`)}
+      <button @click=${() => tap(25)}>${mod >= 2 ? 'Bull' : '25'}</button><button class="miss" @click=${() => tap(0)}>Daneben</button></div>`;
+}
+
+function slots(darts: Dart[]) {
+  return html`<div class="vis">${[0, 1, 2].map(i => html`<span class=${darts[i] ? 'in' : ''}>${darts[i] ? dartLabel(darts[i]) : ''}</span>`)}</div>`;
+}
+
+function x01Input(g: Game) {
+  const t = T(), cp = currentPlayer(g), mode = g.inputMode;
+  if (mode === 'darts') {
+    const buf = g.buf ?? [], e = x01EvalDarts(g, buf);
+    return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Dart ${Math.min(3, buf.length + 1)} von 3</div>
+      ${slots(buf)}<div class="adsum">${buf.length ? `Aufnahme ${e.sum} · Rest ${e.rest}` : 'Ersten Dart antippen'}</div>${dartsPad(g)}</div>`;
+  }
+  const key = (v: string) => {
+    if (v === 'b') t.inp = t.inp.slice(0, -1);
+    else if (v === 'ok') return x01Total(g, Number(t.inp || 0));
+    else if (t.inp.length < 3) t.inp = (t.inp + v).replace(/^0+(?=\d)/, '');
+    rerender();
+  };
+  U.keyHandler = key;
+  return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Punkte dieser Aufnahme</div>
+    <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div>
+    <div class="quick">${[26, 41, 45, 60, 81, 85, 100, 121, 140, 180].map(n => html`<button @click=${() => x01Total(g, n)}>${n}</button>`)}</div>
+    <div class="kp">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => html`<button @click=${() => key(String(n))}>${n}</button>`)}
+      <button aria-label="Löschen" @click=${() => key('b')}>⌫</button><button @click=${() => key('0')}>0</button><button class="ok" @click=${() => key('ok')}>OK</button></div>
+    <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte.</p></div>`;
+}
+
+function gameView(g: Game) {
+  const t = T(), cp = currentPlayer(g), sum = summarize(g);
+  U.keyHandler = null;
+  const switchMode = () => { g.inputMode = g.inputMode === 'darts' ? 'visit' : 'darts'; g.buf = []; t.inp = ''; setInputMode(g.inputMode); persist(g); };
+  const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
+  const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
+    <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}</h2>
+    <div class="rs">${g.type !== 'cri' ? html`<button @click=${switchMode}>${g.inputMode === 'darts' ? 'Eingabe: Einzeldarts' : 'Eingabe: Aufnahme'}</button>` : nothing}
+      <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div></div>`;
+  let sb: TemplateResult, inp: TemplateResult;
+  if (g.type === 'x01') {
+    const s = x01State(g), c = g.cfg as X01Cfg;
+    const buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
+    sb = html`<div class="sb">${g.pids.map((p, i) => {
+      const x = s.players[p], isCur = i === s.turn, rest = isCur && live ? live.rest : x.rest;
+      const left = isCur ? 3 - buf.length : 3, r0 = c.dout ? checkoutRoute(rest) : null, ro = r0 && r0.length <= left ? r0 : null;
+      return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${'●'.repeat(x.legs)}${'○'.repeat(Math.max(0, c.legs - x.legs))}</span></div>
+        <div class="big">${rest}</div><div class="co">${ro ? ro.join(' · ') : ''}</div>
+        <div class="st">${pStats(g, sum, p)}${x.last !== null ? ' · zuletzt ' + x.last : ''}</div></div>`;
+    })}</div>`;
+    inp = x01Input(g);
+  } else if (g.type === 'cri') {
+    const s = criState(g), buf = g.buf ?? [];
+    const mk = (n: number) => ['', '/', 'X', '⊗'][n];
+    sb = html`<div class="card"><table class="crt"><thead><tr><th></th>${g.pids.map((p, i) => html`<th style=${i === s.turn ? 'color:var(--g)' : ''}>${pname(p)}</th>`)}</tr></thead>
+      <tbody>${CT.map(n => html`<tr><td>${n === 25 ? 'Bull' : n}</td>${g.pids.map(p => html`<td class=${s.players[p].m[n] >= 3 ? 'cl' : ''}>${mk(s.players[p].m[n])}</td>`)}</tr>`)}
+      <tr class="pts"><td>Pkt</td>${g.pids.map(p => html`<td>${s.players[p].pts}</td>`)}</tr></tbody></table>
+      <p class="mut small">${g.pids.map(p => pname(p) + ': ' + pStats(g, sum, p)).join(' · ')} · Limit ${(g.cfg as CriCfg).rounds === 99 ? 'ohne' : (g.cfg as CriCfg).rounds + ' Runden'}</p></div>`;
+    const commit = () => { const d = [...buf]; while (d.length < 3) d.push('M'); push(g, criVisit(g, d)); };
+    inp = html`<div class="card"><div class="mut small">${pname(cp)} wirft · Dart ${Math.min(3, buf.length + 1)} von 3</div>${slots(buf)}
+      <div class="cgrid">${CT.map(n => html`<b>${n === 25 ? 'Bull' : n}</b>${[1, 2, 3].map(m => n === 25 && m === 3 ? html`<span></span>`
+        : html`<button ?disabled=${buf.length >= 3} @click=${() => addDart(g, ['', 'S', 'D', 'T'][m] + n)}>${['', 'Single', 'Double', 'Triple'][m]}</button>`)}`)}</div>
+      <div class="rs" style="margin-top:10px"><button ?disabled=${buf.length >= 3} @click=${() => addDart(g, 'M')}>Daneben</button><button class="pri" style="flex:1" @click=${commit}>Aufnahme fertig</button></div></div>`;
+  } else {
+    const s = hitState(g), P = s.players[cp], tl = (i: number) => dartLabel(hitTargetDart(g, i)), buf = g.buf ?? [];
+    const curI = g.type === 'atc' ? Math.min(AT.length - 1, P.i + buf.filter(d => d !== 'M').length) : P.i;
+    sb = html`<div class="sb">${g.pids.map((p, i) => {
+      const x = s.players[p], fin = x.done || x.out;
+      return html`<div class="pc ${i === s.turn ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${g.type === 'bob' ? x.score + ' Pkt' : x.i + '/21'}</span></div>
+        <div class="big">${fin ? (g.type === 'bob' ? (x.out ? 'raus' : x.score) : '✓') : tl(x.i)}</div><div class="st">${pStats(g, sum, p)}</div></div>`;
+    })}</div>`;
+    const val = AT[P.i] === 25 ? 50 : AT[P.i] * 2;
+    inp = html`<div class="card"><div class="tgt"><div class="mut">${pname(cp)} wirft auf</div><div class="num">${tl(curI)}</div>
+      ${g.type === 'bob' ? html`<div class="mut">Treffer bringt ${val} Punkte, keiner kostet ${val}</div>` : nothing}</div>
+      ${g.inputMode === 'darts' ? html`${slots(buf.map(d => (d === 'M' ? 'M' : d)))}
+        <div class="hits two"><button class="pri" @click=${() => addDart(g, g.type === 'atc' ? hitTargetDart(g, curI) : hitTargetDart(g, P.i))}>Treffer</button><button @click=${() => addDart(g, 'M')}>Daneben</button></div>
+        <p class="mut small" style="text-align:center">Jeden Dart einzeln eintragen</p>`
+      : html`<div class="hits">${[0, 1, 2, 3].map(n => html`<button @click=${() => push(g, hitVisit(g, n))}>${n}</button>`)}</div>
+        <p class="mut small" style="text-align:center">Treffer in dieser Aufnahme${g.type === 'atc' ? ' (jeder Treffer rückt ein Feld weiter)' : ''}</p>`}</div>`;
+  }
+  return html`${bar}<div class="gm">${sb}${inp}</div>`;
+}
+
+async function abort(g: Game) {
+  const v = await choose('Spiel beenden?', 'Bisherige Würfe in die Statistik übernehmen oder verwerfen?', [
+    { v: 's', l: 'Speichern und beenden', cls: 'pri' }, { v: 'd', l: 'Verwerfen', cls: 'dang' }, { v: 'x', l: 'Weiterspielen' }]);
+  if (!v || v === 'x') return;
+  if (v === 's' && g.visits.length) finishGame(g, false);
+  setCur(null);
+}
+
+function resultView() {
+  const { g, win } = U.result as { g: Game; win: string | null };
+  const sum = summarize(g);
+  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', 'First 9', 'Checkout', '100+/140+/180', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'] };
+  const cells = (s: any) => {
+    if (g.type === 'x01') { const x = s as X01Summary; return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', `${x.n100} / ${x.n140} / ${x.n180}`, x.best ? x.best + ' Darts' : '–']; }
+    if (g.type === 'cri') return [fmt(s.marks / s.rounds, 2), String(s.marks), String(s.rounds)];
+    if (g.type === 'atc') return [fmt((s.hits / s.darts) * 100, 0) + ' %', String(s.darts), s.fin ? 'ja' : 'nein'];
+    return [String(s.score), String(s.hits), fmt((s.hits / s.darts) * 100, 0) + ' %'];
+  };
+  return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · in der Statistik gespeichert</span></div>
+    <div class="card"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
+    <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p]).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
+    <div class="rs" style="margin-top:14px">
+      ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
+        : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, [...g.pids.slice(1), g.pids[0]])}>Nochmal</button>`}
+      <button @click=${() => { U.result = null; rerender(); }}>Anderes Spiel</button>
+      <button @click=${() => { U.result = null; U.st = { per: 90, ...(U.st ?? {}), t: g.type, p: g.pids.includes(S.who?.player ?? '') ? S.who!.player : g.pids[0] }; location.hash = 'statistik'; }}>Zur Statistik</button></div>
+`;
+}
+
+export function trainingView() {
+  if (S.cur) return gameView(S.cur);
+  U.keyHandler = null;
+  if (U.result) return resultView();
+  return setupView();
+}
+
+/** Tastatur: Ziffern und Enter für die Summeneingabe, bei Einzeldarts nichts */
+addEventListener('keydown', e => {
+  if (location.hash.slice(1) !== 'training' || !S.cur || document.querySelector('#dlg .ov')) return;
+  if ((e.target as HTMLElement).tagName === 'INPUT') return;
+  const k = U.keyHandler as ((v: string) => void) | null;
+  if (!k) return;
+  if (/^\d$/.test(e.key)) k(e.key);
+  else if (e.key === 'Backspace') k('b');
+  else if (e.key === 'Enter') { e.preventDefault(); k('ok'); }
+});
+
