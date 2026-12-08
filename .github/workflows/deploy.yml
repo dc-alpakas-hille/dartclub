@@ -65,7 +65,9 @@ jobs:
         if: vars.APP_DOMAIN != ''
         run: echo "${{ vars.APP_DOMAIN }}" > dist/CNAME
       - uses: actions/configure-pages@v5
+      # eigener Name je Versuch, damit "Erneut ausführen" nicht an doppelten Artefakten scheitert
       - uses: actions/upload-pages-artifact@v3
-        with: { path: dist }
+        with: { path: dist, name: 'github-pages-${{ github.run_attempt }}' }
       - id: deploy
         uses: actions/deploy-pages@v4
+        with: { artifact_name: 'github-pages-${{ github.run_attempt }}' }
