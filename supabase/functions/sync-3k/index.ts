@@ -9,14 +9,28 @@ const BUDGET_MS = 95_000;
 
 type Any = Record<string, any>;
 
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+let lastCall = 0;
+
+/** Höflicher Abruf: höchstens etwa 3 Anfragen pro Sekunde, bei „zu viele Anfragen“ (429) warten und erneut versuchen */
 async function get(url: string): Promise<any> {
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 20_000);
-  try {
-    const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json', Origin: 'https://portal.3k-darts.com', Referer: 'https://portal.3k-darts.com/' } });
-    if (!r.ok) throw new Error(`${r.status} bei ${url.replace(/^https:\/\//, '')}`);
-    return await r.json();
-  } finally { clearTimeout(t); }
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastCall + 350 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20_000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json', Origin: 'https://portal.3k-darts.com', Referer: 'https://portal.3k-darts.com/' } });
+      if ((r.status === 429 || r.status >= 500) && attempt < 4) {
+        const ra = Number(r.headers.get('Retry-After'));
+        await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra, 20) * 1000 : 1500 * 2 ** attempt);
+        continue;
+      }
+      if (!r.ok) throw new Error(`${r.status} bei ${url.replace(/^https:\/\//, '')}`);
+      return await r.json();
+    } finally { clearTimeout(timer); }
+  }
 }
 
 /** In kleinen Gruppen parallel abrufen, um 3K nicht zu überlasten */
@@ -52,6 +66,7 @@ async function runSync(db: SupabaseClient, deadline: number) {
   const byName = new Map<string, string>();
   for (const p of players ?? []) if (!p.archived) byName.set(nm(p.name).toLowerCase(), p.id);
   const unknown = new Set<string>();
+  const todo: { t: Any; B: string; ev: number; me: number; p: Any }[] = [];
 
   for (const t of teams ?? []) {
     const B = `https://${t.threek_backend}/api/v1/frontend`, ev = t.threek_event, me = t.threek_participant;
@@ -105,18 +120,27 @@ async function runSync(db: SupabaseClient, deadline: number) {
         ], { onConflict: 'event_id,kind' });
       }
 
-      // Ligawerte je gespieltem Spieltag (nur Einzel, nur eigene Spieler)
+      todo.push({ t, B, ev, me, p });
+    } catch (e) {
+      res.errors.push(`${t.league}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // Zweiter Durchgang: Ligawerte je gespieltem Spieltag (nur Einzel, nur eigene Spieler)
+  for (const { t, B, ev, me, p } of todo) {
+    try {
       const { data: done } = await db.from('threek_synced').select('match_id').eq('event_id', ev);
       const seen = new Set((done ?? []).map(d => Number(d.match_id)));
       const finished = (p.matches ?? []).filter((m: Any) => m.statusCd === 'FINISH' && !m.byeHome && !m.byeAway && !seen.has(m.id))
         .sort((a: Any, b: Any) => String(a.endDate ?? a.datePlanned).localeCompare(String(b.endDate ?? b.datePlanned)));
       for (const m of finished) {
         if (Date.now() > deadline) { res.partial = true; break; }
+        try {
         const side = m.participantHome.id === me ? 'participantHome' : 'participantGuest';
         const opp = side === 'participantHome' ? m.participantGuest : m.participantHome;
         const report: Any[] = await get(`${B}/event/${ev}/match/${m.id}/report`);
         const games = report.filter(g => g.matchTypeCd === 'EZ' && g.statusCd === 'FINISH');
-        const stats = await pool(games, 4, async g => {
+        const stats = await pool(games, 1, async g => {
           const name = nm(g[side]?.displayName ?? '');
           const s = await get(`${B}/event/${ev}/match/${g.id}/statistics`);
           return { name, rows: (s.statistics ?? []).filter((r: Any) => nm(r.displayName) === name) };
@@ -136,6 +160,12 @@ async function runSync(db: SupabaseClient, deadline: number) {
         }
         await db.from('threek_synced').upsert({ match_id: m.id, event_id: ev });
         res.matches++;
+        } catch (e) {
+          // Spieltag beim nächsten Lauf erneut versuchen
+          res.errors.push(`${t.league}: ${e instanceof Error ? e.message : String(e)}`);
+          res.partial = true;
+          break;
+        }
       }
 
     } catch (e) {
