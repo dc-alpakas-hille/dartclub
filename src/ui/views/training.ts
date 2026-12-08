@@ -1,22 +1,23 @@
 import { html, nothing, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
-import { dartLabel } from '../../domain/darts';
+import { dartLabel, dartValue } from '../../domain/darts';
 import {
-  AT, CT, criState, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, summarize, winnerOf,
+  AT, CT, criState, criVisit, currentPlayer, hitState, hsState, hsVisit, hitTargetDart, hitVisit, summarize, winnerOf,
   x01CheckTotal, x01EvalDarts, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
-import type { AtcCfg, CriCfg, Dart, Game, GameType, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
+import type { AtcCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { S, active, emit, finishGame, me, pname, setCur } from '../../data/store';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest, confirmPlayer } from '../players';
 
-export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27" };
+export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27", hs: 'Highscore' };
 const GD: Record<GameType, string> = {
-  x01: '301, 501 oder 701. Checkout-Vorschläge, Double Out.',
+  x01: '301 bis 2001. Checkout-Vorschläge, Double Out.',
   cri: '15 bis 20 und Bull schließen, Punkte auf offene Felder. Statistik: Marks pro Runde.',
   atc: '1 bis 20 und Bull der Reihe nach, wahlweise nur Doppel oder Triple.',
   bob: 'Start mit 27 Punkten, jede Runde ein Doppel. Treffer bringen Punkte, Fehlrunden kosten sie.',
+  hs: '10, 20, 30 oder 50 Runden auf Punkte. Wer am Ende die meisten hat, gewinnt.',
 };
 
 // ------------------------------------------------------------------ Einstellungen je Gerät
@@ -26,14 +27,14 @@ export const setInputMode = (m: InputMode) => { try { localStorage.setItem(MODE_
 
 const T = () => (U.tr ??= {
   gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1,
-  cfg: { x01: { start: 501, legs: 1, dout: true }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {} } as Record<GameType, any>,
+  cfg: { x01: { start: 501, legs: 1, dout: true }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {}, hs: { rounds: 20 } } as Record<GameType, any>,
 });
 
 // ------------------------------------------------------------------ Spielablauf
 function persist(g: Game) { S.cur = g; emit(); }
 
 function afterVisit(g: Game) {
-  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : hitState(g).over;
+  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : g.type === 'hs' ? hsState(g).over : hitState(g).over;
   if (!done) return persist(g);
   S.cur = null;                                   // erst Spiel schließen, dann speichern (löst Neuzeichnen aus)
   U.result = { g, win: winnerOf(g) };
@@ -97,6 +98,7 @@ function addDart(g: Game, d: Dart) {
     return;
   }
   if (g.type === 'cri') { if (buf.length < 3) { buf.push(d); persist(g); } return; }
+  if (g.type === 'hs') { buf.push(d); if (buf.length >= 3) push(g, hsVisit(g, buf)); else persist(g); return; }
   // ATC / Bob: Treffer oder daneben
   buf.push(d);
   const P = hitState(g).players[currentPlayer(g)];
@@ -119,12 +121,13 @@ function setupView() {
   const seg = (k: string, vals: [unknown, string][]) => html`<div class="seg sel">${vals.map(([v, l]) =>
     html`<button class=${c[k] === v ? 'on' : ''} @click=${() => { c[k] = v; rerender(); }}>${l}</button>`)}</div>`;
   const opts: Record<GameType, TemplateResult> = {
-    x01: html`<div><label>Startpunkte</label>${seg('start', [[301, '301'], [501, '501'], [701, '701']])}</div>
+    x01: html`<div><label>Startpunkte</label>${seg('start', [[301, '301'], [501, '501'], [701, '701'], [1001, '1001'], [1501, '1501'], [2001, '2001']])}</div>
       <div><label>Legs zum Sieg</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [5, '5']])}</div>
       <div><label>Finish</label>${seg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>`,
     cri: html`<div><label>Rundenlimit</label>${seg('rounds', [[10, '10'], [20, '20'], [99, 'ohne']])}</div>`,
     atc: html`<div><label>Zielfelder</label>${seg('v', [['S', 'Ganzes Segment'], ['D', 'Nur Doppel'], ['T', 'Nur Triple']])}</div>`,
     bob: html`<p class="mut small">Feste Regeln: D1 bis D20, dann Bull.</p>`,
+    hs: html`<div><label>Runden</label>${seg('rounds', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>`,
   };
   const toggle = async (pid: string) => {
     const i = t.sel.indexOf(pid);
@@ -150,6 +153,7 @@ const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
   const s: any = sum[p];
   if (g.type === 'x01') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · ${s.darts} Darts`;
   if (g.type === 'cri') return `MPR ${fmt(s.rounds ? s.marks / s.rounds : NaN, 2)} · Runde ${s.rounds}`;
+  if (g.type === 'hs') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · Runde ${s.rounds}/${(g.cfg as HsCfg).rounds}`;
   return `${s.hits} Treffer · ${s.darts} Darts`;
 };
 
@@ -164,6 +168,29 @@ function dartsPad(g: Game) {
 
 function slots(darts: Dart[]) {
   return html`<div class="vis">${[0, 1, 2].map(i => html`<span class=${darts[i] ? 'in' : ''}>${darts[i] ? dartLabel(darts[i]) : ''}</span>`)}</div>`;
+}
+
+function hsInput(g: Game) {
+  const t = T(), cp = currentPlayer(g), s = hsState(g), R = (g.cfg as HsCfg).rounds;
+  const head = html`<div class="mut small">${pname(cp)} wirft · Runde ${s.round} von ${R}</div>`;
+  if (g.inputMode === 'darts') {
+    const buf = g.buf ?? [], sum = buf.reduce((a, d) => a + dartValue(d), 0);
+    return html`<div class="card inp">${head}${slots(buf)}<div class="adsum">${buf.length ? `Aufnahme ${sum}` : 'Ersten Dart antippen'}</div>${dartsPad(g)}</div>`;
+  }
+  const enter = (n: number) => { try { t.inp = ''; push(g, hsVisit(g, n)); } catch (e) { toast((e as Error).message); } };
+  const key = (v: string) => {
+    if (v === 'b') t.inp = t.inp.slice(0, -1);
+    else if (v === 'ok') return enter(Number(t.inp || 0));
+    else if (t.inp.length < 3) t.inp = (t.inp + v).replace(/^0+(?=\d)/, '');
+    rerender();
+  };
+  U.keyHandler = key;
+  return html`<div class="card inp">${head}
+    <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div>
+    <div class="quick">${[26, 41, 45, 60, 81, 85, 100, 121, 140, 180].map(n => html`<button @click=${() => enter(n)}>${n}</button>`)}</div>
+    <div class="kp">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => html`<button @click=${() => key(String(n))}>${n}</button>`)}
+      <button aria-label="Löschen" @click=${() => key('b')}>⌫</button><button @click=${() => key('0')}>0</button><button class="ok" @click=${() => key('ok')}>OK</button></div>
+    <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte.</p></div>`;
 }
 
 function x01Input(g: Game) {
@@ -194,7 +221,7 @@ function gameView(g: Game) {
   const switchMode = () => { g.inputMode = g.inputMode === 'darts' ? 'visit' : 'darts'; g.buf = []; t.inp = ''; setInputMode(g.inputMode); persist(g); };
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
   const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
-    <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}</h2>
+    <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${g.type === 'hs' ? ` · ${(g.cfg as HsCfg).rounds} Runden` : ''}</h2>
     <div class="rs">${g.type !== 'cri' ? html`<button @click=${switchMode}>${g.inputMode === 'darts' ? 'Eingabe: Einzeldarts' : 'Eingabe: Aufnahme'}</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div></div>`;
   let sb: TemplateResult, inp: TemplateResult;
@@ -209,6 +236,15 @@ function gameView(g: Game) {
         <div class="st">${pStats(g, sum, p)}${x.last !== null ? ' · zuletzt ' + x.last : ''}</div></div>`;
     })}</div>`;
     inp = x01Input(g);
+  } else if (g.type === 'hs') {
+    const s = hsState(g), lead = Math.max(...g.pids.map(p => s.players[p].pts));
+    sb = html`<div class="sb">${g.pids.map((p, i) => {
+      const x = s.players[p];
+      return html`<div class="pc ${i === s.turn ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.pts === lead && x.pts > 0 ? '▲ vorn' : ''}</span></div>
+        <div class="big">${x.pts}</div><div class="co">${x.rounds}/${(g.cfg as HsCfg).rounds} Runden</div>
+        <div class="st">${pStats(g, sum, p)}${x.last !== null ? ' · zuletzt ' + x.last : ''}</div></div>`;
+    })}</div>`;
+    inp = hsInput(g);
   } else if (g.type === 'cri') {
     const s = criState(g), buf = g.buf ?? [];
     const mk = (n: number) => ['', '/', 'X', '⊗'][n];
@@ -252,11 +288,12 @@ async function abort(g: Game) {
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
   const sum = summarize(g);
-  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', 'First 9', 'Checkout', '100+/140+/180', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'] };
+  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', 'First 9', 'Checkout', '100+/140+/180', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'] };
   const cells = (s: any) => {
     if (g.type === 'x01') { const x = s as X01Summary; return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', `${x.n100} / ${x.n140} / ${x.n180}`, x.best ? x.best + ' Darts' : '–']; }
     if (g.type === 'cri') return [fmt(s.marks / s.rounds, 2), String(s.marks), String(s.rounds)];
     if (g.type === 'atc') return [fmt((s.hits / s.darts) * 100, 0) + ' %', String(s.darts), s.fin ? 'ja' : 'nein'];
+    if (g.type === 'hs') return [String(s.pts), fmt(s.darts ? (s.pts / s.darts) * 3 : NaN), String(s.hi), `${s.n100} / ${s.n140} / ${s.n180}`];
     return [String(s.score), String(s.hits), fmt((s.hits / s.darts) * 100, 0) + ' %'];
   };
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · in der Statistik gespeichert</span></div>

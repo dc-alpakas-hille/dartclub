@@ -138,3 +138,18 @@ describe('Turniere', () => {
     expect(derive(t, res).matches[0].win).toBeNull();
   });
 });
+
+import { hsState, hsVisit } from './engine';
+describe('Highscore', () => {
+  it('zählt Runden reihum und ermittelt den Sieger', () => {
+    const g: Game = { id: 'h', type: 'hs', cfg: { rounds: 2 }, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(hsVisit(g, 60)); g.visits.push(hsVisit(g, 100));
+    expect(hsState(g).turn).toBe(0);
+    g.visits.push(hsVisit(g, ['T20', 'T20', 'T20'])); expect(hsState(g).over).toBe(false);
+    g.visits.push(hsVisit(g, 45));
+    const s = hsState(g);
+    expect(s.over).toBe(true); expect(s.winner).toBe('a'); expect(s.players.a.pts).toBe(240);
+    expect(summarize(g).a).toMatchObject({ pts: 240, darts: 6, n180: 1, hi: 180 });
+    expect(() => hsVisit(g, 179)).toThrow();
+  });
+});

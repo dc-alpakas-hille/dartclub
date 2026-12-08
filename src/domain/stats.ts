@@ -1,5 +1,5 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
-import type { AtcSummary, BobSummary, CriSummary, GameType, Summary, X01Summary } from './types';
+import type { AtcSummary, BobSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
 
 export type Source = 'train' | 'tour' | 'liga';
 export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string }
@@ -9,6 +9,7 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   cri: { unit: 'Marks pro Runde', dec: 2, v: (s: CriSummary) => (s.rounds ? s.marks / s.rounds : NaN) },
   atc: { unit: 'Trefferquote in %', dec: 0, v: (s: AtcSummary) => (s.darts ? (s.hits / s.darts) * 100 : NaN) },
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
+  hs: { unit: '3-Dart-Ø', dec: 1, v: (s: HsSummary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
 };
 
 export const sumOf = (l: Rec[], k: string) => l.reduce((a, x) => a + (((x.s as any)[k] as number) || 0), 0);
@@ -46,6 +47,17 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Beste Partie', fmt(Math.max(...l.map(x => x.y)), 2)),
     k('Partien', String(l.length)),
   ];
+  if (type === 'hs') {
+    const by = (r: number) => l.filter(x => (x.s as HsSummary).rounds === r).map(x => (x.s as HsSummary).pts);
+    const best = [10, 20, 30, 50].map(r => [r, by(r)] as const).filter(([, v]) => v.length).map(([r, v]) => `${Math.max(...v)} (${r} R.)`);
+    return [
+      k('3-Dart-Ø', fmt(avg3(l))),
+      k('Beste Partie', best.length ? best.join(' · ') : '–'),
+      k('Höchste Aufnahme', String(Math.max(...l.map(x => (x.s as HsSummary).hi || 0)))),
+      k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
+      k('Partien', String(l.length)),
+    ];
+  }
   if (type === 'atc') {
     const fin = l.filter(x => (x.s as AtcSummary).fin).map(x => (x.s as AtcSummary).darts);
     return [

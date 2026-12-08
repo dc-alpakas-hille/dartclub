@@ -5,7 +5,7 @@
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, BobSummary, CriCfg, CriSummary, Dart, Game, Summary, Visit, X01Cfg, X01Summary,
+  AtcCfg, AtcSummary, BobSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
 } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
@@ -222,17 +222,47 @@ export function hitVisit(g: Game, input: number | Dart[]): Visit {
   return { seq: nextSeq(g), playerId: pid, leg: 0, score: hits, darts, dartsThrown: thrown, doubleDarts: 0, bust: false, finish: false, target: P.i };
 }
 
+// ======================================================================= Highscore
+
+export interface HsPlayer { pts: number; rounds: number; darts: number; last: number | null; hi: number }
+export interface HsState { players: Record<string, HsPlayer>; turn: number; round: number; over: boolean; winner: string | null }
+
+export function hsState(g: Game): HsState {
+  const R = (g.cfg as HsCfg).rounds, players: Record<string, HsPlayer> = {};
+  g.pids.forEach(p => (players[p] = { pts: 0, rounds: 0, darts: 0, last: null, hi: 0 }));
+  for (const v of g.visits) {
+    const P = players[v.playerId];
+    P.pts += v.score; P.rounds++; P.darts += v.dartsThrown; P.last = v.score; P.hi = Math.max(P.hi, v.score);
+  }
+  const over = g.pids.every(p => players[p].rounds >= R);
+  // Reihum: wer die wenigsten Runden hat, ist dran (bei Gleichstand der erste in der Reihenfolge)
+  const turn = over ? 0 : g.pids.reduce((b, p, i) => (players[p].rounds < players[g.pids[b]].rounds ? i : b), 0);
+  const winner = over ? g.pids.reduce((b, p) => (players[p].pts > players[b].pts ? p : b), g.pids[0]) : null;
+  return { players, turn, round: Math.min(R, players[g.pids[turn]].rounds + 1), over, winner };
+}
+
+/** Highscore-Aufnahme aus Summe oder Einzeldarts */
+export function hsVisit(g: Game, input: number | Dart[]): Visit {
+  const s = hsState(g), pid = g.pids[s.turn];
+  const darts = Array.isArray(input) ? [...input] : undefined;
+  const score = darts ? darts.reduce((a, d) => a + parseDart(d).v, 0) : input as number;
+  if (!validVisitScore(score)) throw new Error(`${score} ist mit drei Darts nicht möglich`);
+  return { seq: nextSeq(g), playerId: pid, leg: 0, score, darts, dartsThrown: 3, doubleDarts: 0, bust: false, finish: false, target: s.round };
+}
+
 // ======================================================================= Allgemein
 
 export function currentPlayer(g: Game): string {
   if (g.type === 'x01') return g.pids[x01State(g).turn];
   if (g.type === 'cri') return g.pids[criState(g).turn];
+  if (g.type === 'hs') return g.pids[hsState(g).turn];
   return g.pids[hitState(g).turn];
 }
 
 export function winnerOf(g: Game): string | null {
   if (g.type === 'x01') return x01State(g).winner;
   if (g.type === 'cri') return criState(g).winner;
+  if (g.type === 'hs') return hsState(g).winner;
   return hitState(g).winner;
 }
 
@@ -241,6 +271,14 @@ export function summarize(g: Game): Record<string, Summary> {
   if (g.type === 'cri') {
     const s = criState(g);
     return Object.fromEntries(g.pids.map(p => [p, { marks: s.players[p].marks, rounds: s.players[p].rounds, pts: s.players[p].pts } satisfies CriSummary]));
+  }
+  if (g.type === 'hs') {
+    const s = hsState(g);
+    return Object.fromEntries(g.pids.map(p => {
+      const vs = g.visits.filter(v => v.playerId === p), P = s.players[p];
+      const n = (min: number, max: number) => vs.filter(v => v.score >= min && v.score < max).length;
+      return [p, { pts: P.pts, darts: P.darts, rounds: P.rounds, hi: P.hi, n100: n(100, 140), n140: n(140, 180), n180: n(180, 181) } satisfies HsSummary];
+    }));
   }
   const s = hitState(g);
   if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0 } satisfies AtcSummary]));
