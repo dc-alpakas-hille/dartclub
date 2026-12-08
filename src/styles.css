@@ -124,3 +124,14 @@ input[type=search]{min-height:44px;border-radius:10px;border:1px solid var(--lin
 .lgt tr.ours td{background:var(--gs)}.lgt tr.ours td:nth-child(2){font-weight:700;color:var(--g)}
 .perfs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px}.gm1.ours span{font-weight:700;color:var(--g)}
 .scroll{overflow-x:auto}
+
+/* Breite am PC; Ligen-Tabelle mit mitlaufender Kopfzeile und fester Namensspalte */
+.wrap{max-width:1280px}
+main.wide{max-width:none}
+.lgwrap{max-height:calc(100vh - 150px);overflow:auto;padding:0}
+.lgwrap table{border-collapse:separate;border-spacing:0}
+.lgt thead th{position:sticky;top:0;z-index:2;background:var(--card);border-bottom:2px solid var(--ink);padding-top:12px}
+.lgt td:nth-child(2),.lgt th:nth-child(2){position:sticky;left:0;z-index:1;background:var(--card)}
+.lgt thead th:nth-child(2){z-index:3}
+.lgt tr.ours td:nth-child(2){background:var(--gs)}
+.lgt td,.lgt th{padding-inline:10px}

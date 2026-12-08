@@ -107,9 +107,9 @@ async function runSync(db: SupabaseClient, deadline: number) {
       // Ligaweite Statistik und Bestleistungen
       {
         const [st, pf] = await Promise.all([get(`${B}/event/${ev}/statistics`), get(`${B}/event/${ev}/performance`)]);
-        const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
+        const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf', 'c80'];
         const rows = (st as Any[]).map(r => [nm(r.displayName), r.team?.name ?? '', r.matchesTotal, r.matchesWon, r.matchesDraw, r.legCount, r.legCountOpponent,
-          r.dartsTotal, r.scoreTotal, r.dartsFirst9, r.scoreFirst9, (r.count100 ?? 0) + (r.count130 ?? 0), (r.count140 ?? 0) + (r.count170 ?? 0), r.count180, r.checkoutMax]);
+          r.dartsTotal, r.scoreTotal, r.dartsFirst9, r.scoreFirst9, (r.count100 ?? 0) + (r.count130 ?? 0), (r.count140 ?? 0) + (r.count170 ?? 0), r.count180, r.checkoutMax, (r.count80 ?? 0) + (r.count90 ?? 0)]);
         const perf = (pf.performanceCatalog ?? []).map((c: Any) => ({ t: c.performanceTypeCd, n: c.name, min: c.min, max: c.max,
           e: (c.playerPerformances ?? []).map((e: Any) => [nm(e.participant?.displayName ?? ''), e.value, e.count]) }));
         const dt = (st as Any[]).reduce((a, r) => a + (r.dartsTotal || 0), 0), sc = (st as Any[]).reduce((a, r) => a + (r.scoreTotal || 0), 0);

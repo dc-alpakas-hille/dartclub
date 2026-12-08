@@ -42,7 +42,7 @@ function shell() {
     </header>
     ${__MOCK__ ? html`<div class="demo">Vorschau mit Beispieldaten, nichts wird an einen Server geschickt · Vereinscode ALPAKA · PIN 1234</div>` : nothing}
     ${loggedIn && (!S.online || S.pending) ? html`<div class="demo">${S.online ? `${S.pending} Änderungen werden hochgeladen …` : `Offline${S.pending ? ` · ${S.pending} Änderungen warten` : ''} · alles wird später hochgeladen`}</div>` : nothing}
-    <main class="wrap" id="view">${body}</main>`;
+    <main class="wrap ${phase === 'app' && v === 'ligen' ? 'wide' : ''}" id="view">${body}</main>`;
 }
 
 function draw() {

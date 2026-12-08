@@ -5,7 +5,7 @@ import { U, rerender, toast } from '../core';
 
 interface Row {
   n: string; t: string; g: number; w: number; d: number; lw: number; ll: number; k: number; s: number; k9: number; s9: number;
-  c100: number; c140: number; c180: number; hf: number; dbl: boolean;
+  c80: number; c100: number; c140: number; c180: number; hf: number; dbl: boolean;
   avg: number; adj: number; f9: number; wp: number; lp: number; ours: boolean;
 }
 type Col = { k: keyof Row; l: string; dec?: number; per?: boolean; left?: boolean };
@@ -13,7 +13,7 @@ type Col = { k: keyof Row; l: string; dec?: number; per?: boolean; left?: boolea
 const COLS: Col[] = [
   { k: 'n', l: 'Spieler', left: true }, { k: 't', l: 'Mannschaft', left: true }, { k: 'g', l: 'Spiele' }, { k: 'wp', l: 'Sieg-%', dec: 0 },
   { k: 'lp', l: 'Leg-%', dec: 0 }, { k: 'avg', l: 'Ø', dec: 2 }, { k: 'adj', l: 'Ø ber.', dec: 2 }, { k: 'f9', l: 'First 9', dec: 2 },
-  { k: 'c180', l: '180', per: true }, { k: 'c140', l: '140+', per: true }, { k: 'c100', l: '100+', per: true }, { k: 'hf', l: 'Max. Finish' },
+  { k: 'c180', l: '180', per: true }, { k: 'c140', l: '140+', per: true }, { k: 'c100', l: '100+', per: true }, { k: 'c80', l: '80+', per: true }, { k: 'hf', l: 'Max. Finish' },
 ];
 
 const L = () => (U.lg ??= { ev: null as number | null, team: 'ours', typ: 's', minG: 3, per: false, sort: 'adj' as keyof Row, dir: -1, q: '' });
@@ -25,7 +25,7 @@ function rowsOf(snap: Snapshot, ourTeam: string): Row[] {
   return raw.map(r => {
     const avg = r.k ? (r.s / r.k) * 3 : NaN;
     return {
-      ...r, dbl: String(r.n).includes(' & '), avg, adj: avg, f9: r.k9 ? (r.s9 / r.k9) * 3 : NaN,
+      c80: r.c80 ?? NaN, ...r, dbl: String(r.n).includes(' & '), avg, adj: avg, f9: r.k9 ? (r.s9 / r.k9) * 3 : NaN,
       wp: r.g ? (r.w / r.g) * 100 : NaN, lp: r.lw + r.ll ? (r.lw / (r.lw + r.ll)) * 100 : NaN,
       ours: String(r.t).trim().toLowerCase() === ourTeam.trim().toLowerCase(),
     } as Row;
@@ -86,6 +86,7 @@ export function ligenView() {
     if (c.k === 'n') return r.n;
     if (c.k === 't') return r.t;
     const v = val(r, c);
+    if (typeof v === 'number' && !Number.isFinite(v)) return '–';
     return c.per && q.per ? fmt(v, 2) : c.dec !== undefined ? fmt(v, c.dec) : String(v ?? '–');
   };
   const seg = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, l]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${l}</button>`)}</div>`;
@@ -105,7 +106,7 @@ export function ligenView() {
       <label class="rng">Mindestens ${q.minG} Spiele <input type="range" min="0" max=${maxG} .value=${String(q.minG)} @input=${(e: Event) => { q.minG = Number((e.target as HTMLInputElement).value); rerender(); }}></label>
       <input type="search" placeholder="Spieler suchen" .value=${q.q} @input=${(e: Event) => { q.q = (e.target as HTMLInputElement).value; rerender(); }}>
     </div>
-    <div class="card scroll"><table class="t lgt"><thead><tr><th class="r">#</th>${COLS.map(c => html`<th class=${c.left ? '' : 'r'}><button class="th" @click=${() => { if (q.sort === c.k) q.dir = -q.dir; else { q.sort = c.k; q.dir = c.left ? 1 : -1; } rerender(); }}>${c.l}${q.sort === c.k ? (q.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`)}</tr></thead>
+    <div class="card lgwrap"><table class="t lgt"><thead><tr><th class="r">#</th>${COLS.map(c => html`<th class=${c.left ? '' : 'r'}><button class="th" @click=${() => { if (q.sort === c.k) q.dir = -q.dir; else { q.sort = c.k; q.dir = c.left ? 1 : -1; } rerender(); }}>${c.l}${q.sort === c.k ? (q.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`)}</tr></thead>
       <tbody>${rows.map((r, i) => html`<tr class=${r.ours ? 'ours' : ''}><td class="r">${i + 1}</td>${COLS.map(c => html`<td class=${c.left ? '' : 'r'}>${cell(r, c)}</td>`)}</tr>`)}</tbody></table></div>
     <p class="mut small"><b>Ø ber.</b> = bereinigter Schnitt: Wer wenige Spiele hat, wird zum Liga-Schnitt gezogen (Gewicht 3 Spiele). So sind Spieler mit unterschiedlich vielen Spielen vergleichbar. <b>Max. Finish</b> = höchstes Finish.</p>
     ${perf.length ? html`<section class="card ts"><h3>Bestleistungen</h3><div class="perfs">${perf.map(c => html`<div><div class="lg">${c.n}</div>
