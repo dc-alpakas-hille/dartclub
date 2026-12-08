@@ -5,7 +5,7 @@
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, BobSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
+  AtcCfg, AtcSummary, BobSummary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
 } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
@@ -39,6 +39,14 @@ export function x01State(g: Game): X01State {
   return { players, leg, turn, winner };
 }
 
+/** Wer ist bei X01 oder 121/170 dran, mit welchem Rest? (gemeinsame Eingabelogik) */
+export const isCo = (g: Game) => g.type === 'c121' || g.type === 'c170';
+export function x01Cur(g: Game): { pid: string; rest: number; leg: number; dout: boolean; target?: number } {
+  if (isCo(g)) { const s = coState(g), pid = g.pids[s.turn], P = s.players[pid]; return { pid, rest: P.rest, leg: P.att, dout: true, target: P.target }; }
+  const s = x01State(g), pid = g.pids[s.turn];
+  return { pid, rest: s.players[pid].rest, leg: s.leg, dout: (g.cfg as X01Cfg).dout };
+}
+
 export type X01Check =
   | { kind: 'invalid'; message: string }
   | { kind: 'normal' | 'bust'; askDouble: boolean }
@@ -46,7 +54,7 @@ export type X01Check =
 
 /** Prüft eine als Summe eingegebene Aufnahme, bevor nachgefragt wird. */
 export function x01CheckTotal(g: Game, score: number): X01Check {
-  const c = g.cfg as X01Cfg, s = x01State(g), r = s.players[g.pids[s.turn]].rest;
+  const cur = x01Cur(g), c = { dout: cur.dout }, r = cur.rest;
   if (!validVisitScore(score)) return { kind: 'invalid', message: `${score} ist mit drei Darts nicht möglich` };
   const nr = r - score;
   if (nr === 0 && (!c.dout || checkoutRoute(r)))
@@ -59,11 +67,11 @@ export function x01CheckTotal(g: Game, score: number): X01Check {
 export function x01VisitFromTotal(g: Game, score: number, dartsUsed = 3, doubleDarts = 0): Visit {
   const chk = x01CheckTotal(g, score);
   if (chk.kind === 'invalid') throw new Error(chk.message);
-  const s = x01State(g), pid = g.pids[s.turn], r = s.players[pid].rest;
+  const { pid, rest: r, leg, target } = x01Cur(g);
   const fin = chk.kind === 'finish', bust = chk.kind === 'bust';
   return {
-    seq: nextSeq(g), playerId: pid, leg: s.leg, score: bust ? 0 : score,
-    dartsThrown: fin ? dartsUsed : 3, doubleDarts, bust, finish: fin, restBefore: r,
+    seq: nextSeq(g), playerId: pid, leg, score: bust ? 0 : score,
+    dartsThrown: fin ? dartsUsed : 3, doubleDarts, bust, finish: fin, restBefore: r, target,
   };
 }
 
@@ -71,8 +79,8 @@ export interface X01DartsEval { sum: number; rest: number; state: 'open' | 'bust
 
 /** Wertet Einzeldarts der laufenden Aufnahme aus. */
 export function x01EvalDarts(g: Game, darts: Dart[]): X01DartsEval {
-  const c = g.cfg as X01Cfg, s = x01State(g);
-  let r = s.players[g.pids[s.turn]].rest, sum = 0, dd = 0, used = 0;
+  const cur = x01Cur(g), c = { dout: cur.dout };
+  let r = cur.rest, sum = 0, dd = 0, used = 0;
   for (const d of darts) {
     const p = parseDart(d);
     if (c.dout && onDouble(r)) dd++;
@@ -87,11 +95,11 @@ export function x01EvalDarts(g: Game, darts: Dart[]): X01DartsEval {
 export function x01VisitFromDarts(g: Game, darts: Dart[]): Visit | null {
   const e = x01EvalDarts(g, darts);
   if (e.state === 'open' && darts.length < 3) return null;
-  const s = x01State(g), pid = g.pids[s.turn];
+  const { pid, rest, leg, target } = x01Cur(g);
   return {
-    seq: nextSeq(g), playerId: pid, leg: s.leg, score: e.state === 'bust' ? 0 : e.sum, darts: [...darts],
+    seq: nextSeq(g), playerId: pid, leg, score: e.state === 'bust' ? 0 : e.sum, darts: [...darts],
     dartsThrown: e.state === 'finish' ? e.used : 3, doubleDarts: e.doubleDarts,
-    bust: e.state === 'bust', finish: e.state === 'finish', restBefore: s.players[pid].rest,
+    bust: e.state === 'bust', finish: e.state === 'finish', restBefore: rest, target,
   };
 }
 
@@ -250,12 +258,57 @@ export function hsVisit(g: Game, input: number | Dart[]): Visit {
   return { seq: nextSeq(g), playerId: pid, leg: 0, score, darts, dartsThrown: 3, doubleDarts: 0, bust: false, finish: false, target: s.round };
 }
 
+// ======================================================================= Checkout-Training 121 / 170
+
+export interface CoPlayer {
+  base: number; target: number; rest: number; att: number; vis: number; attDarts: number;
+  checks: number; darts: number; cDarts: number; best: number; coD: number; last: 'check' | 'miss' | null;
+}
+export interface CoState { players: Record<string, CoPlayer>; turn: number; over: boolean; winner: string | null }
+
+/**
+ * 121: 9 Darts (3 Aufnahmen) pro Versuch. Geschafft → Ziel +1, sonst zurück auf die Basis.
+ *      Mit Safehouse wird ein Check mit höchstens 3 Darts zur neuen Basis.
+ * 170: jeder Versuch startet bei 170, gezählt werden die Checks.
+ */
+export function coState(g: Game): CoState {
+  const c = g.cfg as CoCfg, start = g.type === 'c121' ? 121 : 170, players: Record<string, CoPlayer> = {};
+  g.pids.forEach(p => (players[p] = { base: start, target: start, rest: start, att: 0, vis: 0, attDarts: 0, checks: 0, darts: 0, cDarts: 0, best: 0, coD: 0, last: null }));
+  const done = (p: string) => players[p].att >= c.attempts;
+  let turn = 0;
+  for (const v of g.visits) {
+    const P = players[v.playerId];
+    P.vis++; P.darts += v.dartsThrown; P.attDarts += v.dartsThrown; P.coD += v.doubleDarts;
+    if (!v.bust) P.rest -= v.score;
+    if (v.finish || P.vis >= 3) {
+      if (v.finish) {
+        P.checks++; P.cDarts += P.attDarts; P.best = Math.max(P.best, P.target); P.last = 'check';
+        if (g.type === 'c121') {
+          if (c.safe && P.attDarts <= 3) P.base = P.target;
+          P.target = Math.min(170, P.target + 1);
+        }
+      } else {
+        P.last = 'miss';
+        if (g.type === 'c121') P.target = P.base;
+      }
+      P.att++; P.vis = 0; P.attDarts = 0; P.rest = P.target;
+    }
+    const at = g.pids.indexOf(v.playerId);
+    for (let k = 1; k <= g.pids.length; k++) { const j = (at + k) % g.pids.length; if (!done(g.pids[j])) { turn = j; break; } }
+  }
+  const over = g.pids.every(done);
+  const key = (p: string) => (g.type === 'c121' ? players[p].best * 1000 : players[p].checks * 1000) - players[p].cDarts / Math.max(1, players[p].checks);
+  const winner = over ? g.pids.reduce((b, p) => (key(p) > key(b) ? p : b), g.pids[0]) : null;
+  return { players, turn, over, winner };
+}
+
 // ======================================================================= Allgemein
 
 export function currentPlayer(g: Game): string {
   if (g.type === 'x01') return g.pids[x01State(g).turn];
   if (g.type === 'cri') return g.pids[criState(g).turn];
   if (g.type === 'hs') return g.pids[hsState(g).turn];
+  if (isCo(g)) return g.pids[coState(g).turn];
   return g.pids[hitState(g).turn];
 }
 
@@ -263,6 +316,7 @@ export function winnerOf(g: Game): string | null {
   if (g.type === 'x01') return x01State(g).winner;
   if (g.type === 'cri') return criState(g).winner;
   if (g.type === 'hs') return hsState(g).winner;
+  if (isCo(g)) return coState(g).winner;
   return hitState(g).winner;
 }
 
@@ -271,6 +325,13 @@ export function summarize(g: Game): Record<string, Summary> {
   if (g.type === 'cri') {
     const s = criState(g);
     return Object.fromEntries(g.pids.map(p => [p, { marks: s.players[p].marks, rounds: s.players[p].rounds, pts: s.players[p].pts } satisfies CriSummary]));
+  }
+  if (isCo(g)) {
+    const s = coState(g);
+    return Object.fromEntries(g.pids.map(p => {
+      const P = s.players[p];
+      return [p, { att: P.att, checks: P.checks, darts: P.darts, cDarts: P.cDarts, best: P.best, coD: P.coD, top: P.target } satisfies CoSummary];
+    }));
   }
   if (g.type === 'hs') {
     const s = hsState(g);

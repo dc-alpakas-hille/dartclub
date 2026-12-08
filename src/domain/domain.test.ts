@@ -153,3 +153,25 @@ describe('Highscore', () => {
     expect(() => hsVisit(g, 179)).toThrow();
   });
 });
+
+import { coState, x01VisitFromTotal as vt } from './engine';
+describe('121 / 170', () => {
+  it('121: Check erhöht, Fehlversuch fällt auf Safehouse-Basis zurück', () => {
+    const g: Game = { id: 'c', type: 'c121', cfg: { attempts: 5, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(vt(g, 60)); g.visits.push(vt(g, 61, 3, 1));                  // 121 in 6 Darts
+    expect(coState(g).players.a).toMatchObject({ target: 122, base: 121, checks: 1 });
+    g.visits.push(x01VisitFromDarts(g, ['T20', 'T14', 'D10'])!); // 122 mit 3 Darts → Safehouse
+    expect(coState(g).players.a).toMatchObject({ target: 123, base: 122 });
+    g.visits.push(vt(g, 0)); g.visits.push(vt(g, 0)); g.visits.push(vt(g, 0));               // 123 verfehlt
+    expect(coState(g).players.a).toMatchObject({ target: 122, rest: 122, att: 3, best: 122 });
+  });
+  it('170: jeder Versuch startet bei 170, Ende nach n Versuchen', () => {
+    const g: Game = { id: 'd', type: 'c170', cfg: { attempts: 2 }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(vt(g, 100)); g.visits.push(vt(g, 30)); g.visits.push(vt(g, 0));
+    expect(coState(g).players.a).toMatchObject({ rest: 170, att: 1, checks: 0 });
+    g.visits.push(vt(g, 180)); expect(coState(g).players.a.rest).toBe(170); // überworfen
+    g.visits.push(vt(g, 120)); g.visits.push(vt(g, 50, 1, 1));
+    const s = coState(g); expect(s.over).toBe(true); expect(s.players.a.checks).toBe(1);
+    expect(summarize(g).a).toMatchObject({ att: 2, checks: 1, cDarts: 7 });
+  });
+});

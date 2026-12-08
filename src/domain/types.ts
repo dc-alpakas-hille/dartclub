@@ -1,4 +1,4 @@
-export type GameType = 'x01' | 'cri' | 'atc' | 'bob' | 'hs';
+export type GameType = 'x01' | 'cri' | 'atc' | 'bob' | 'hs' | 'c121' | 'c170';
 export type InputMode = 'visit' | 'darts';
 
 /** Ein Dart in Kurzschreibweise: S20, D16, T19, S25 (Single Bull), D25 (Bull), M (daneben). */
@@ -10,7 +10,9 @@ export interface AtcCfg { v: 'S' | 'D' | 'T' }
 export type BobCfg = Record<string, never>;
 /** Highscore: feste Rundenzahl, höchste Gesamtpunktzahl gewinnt */
 export interface HsCfg { rounds: number }
-export type GameCfg = X01Cfg | CriCfg | AtcCfg | BobCfg | HsCfg;
+/** Checkout-Training 121/170: Versuche à 9 Darts, Double Out. safe = Safehouse bei 121 */
+export interface CoCfg { attempts: number; safe?: boolean }
+export type GameCfg = X01Cfg | CriCfg | AtcCfg | BobCfg | HsCfg | CoCfg;
 
 /** Eine Aufnahme. Die Felder entsprechen 1:1 der Tabelle visits. */
 export interface Visit {
@@ -52,4 +54,6 @@ export interface AtcSummary { hits: number; darts: number; fin: number }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
 export interface HsSummary { pts: number; darts: number; rounds: number; hi: number; n100: number; n140: number; n180: number }
-export type Summary = X01Summary | CriSummary | AtcSummary | BobSummary | HsSummary;
+/** att Versuche, checks geschafft, cDarts Darts der geschafften Versuche, best höchster Check, coD Darts aufs Doppel */
+export interface CoSummary { att: number; checks: number; darts: number; cDarts: number; best: number; coD: number; top: number }
+export type Summary = X01Summary | CriSummary | AtcSummary | BobSummary | HsSummary | CoSummary;

@@ -1,5 +1,5 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
-import type { AtcSummary, BobSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
+import type { AtcSummary, BobSummary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
 
 export type Source = 'train' | 'tour' | 'liga';
 export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string }
@@ -9,6 +9,8 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   cri: { unit: 'Marks pro Runde', dec: 2, v: (s: CriSummary) => (s.rounds ? s.marks / s.rounds : NaN) },
   atc: { unit: 'Trefferquote in %', dec: 0, v: (s: AtcSummary) => (s.darts ? (s.hits / s.darts) * 100 : NaN) },
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
+  c121: { unit: 'Höchster Check bei 121', dec: 0, v: (s: CoSummary) => s.best || NaN },
+  c170: { unit: 'Checkquote 170 in %', dec: 0, v: (s: CoSummary) => (s.att ? (s.checks / s.att) * 100 : NaN) },
   hs: { unit: '3-Dart-Ø', dec: 1, v: (s: HsSummary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
 };
 
@@ -47,6 +49,17 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Beste Partie', fmt(Math.max(...l.map(x => x.y)), 2)),
     k('Partien', String(l.length)),
   ];
+  if (type === 'c121' || type === 'c170') {
+    const att = sumOf(l, 'att'), ch = sumOf(l, 'checks'), cd = sumOf(l, 'cDarts'), dd = sumOf(l, 'coD');
+    const best = Math.max(...l.map(x => (x.s as CoSummary).best || 0));
+    return [
+      k('Checkquote', att ? fmt((ch / att) * 100, 0) + ' %' : '–'),
+      k('Checks / Versuche', `${ch} / ${att}`),
+      k('Ø Darts pro Check', ch ? fmt(cd / ch, 1) : '–'),
+      k('Doppelquote', dd ? fmt((ch / dd) * 100, 0) + ' %' : '–'),
+      ...(type === 'c121' ? [k('Höchster Check', best ? String(best) : '–')] : []),
+    ];
+  }
   if (type === 'hs') {
     const by = (r: number) => l.filter(x => (x.s as HsSummary).rounds === r).map(x => (x.s as HsSummary).pts);
     const best = [10, 20, 30, 50].map(r => [r, by(r)] as const).filter(([, v]) => v.length).map(([r, v]) => `${Math.max(...v)} (${r} R.)`);
