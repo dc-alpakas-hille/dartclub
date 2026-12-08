@@ -62,7 +62,7 @@ export async function boot() {
 
 /** 3K-Abgleich im Hintergrund; der erste große Abgleich läuft in mehreren Etappen */
 async function autoSync() {
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 20; i++) {
     const r = await syncLiga().catch(() => null);
     if (!r || !r.partial) break;
   }

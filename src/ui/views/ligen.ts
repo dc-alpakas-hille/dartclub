@@ -42,8 +42,13 @@ function adjust(rows: Row[], k = 3) {
 async function doSync() {
   toast('Abgleich mit 3K läuft …');
   try {
-    let r = await syncLiga(true);
-    for (let i = 0; r?.partial && i < 5; i++) r = await syncLiga(false);
+    let r = await syncLiga(true), total = r?.matches ?? 0;
+    for (let i = 0; r?.partial && i < 20; i++) {
+      toast(`Abgleich läuft … bisher ${total} Spieltage übernommen`);
+      r = await syncLiga(false);
+      total += r?.matches ?? 0;
+    }
+    if (r) r.matches = total;
     if (r?.errors?.length) toast('Abgleich mit Hinweisen: ' + r.errors[0]);
     else toast(r?.skipped ? `Kein neuer Abgleich nötig (${r.skipped})` : `Abgleich fertig: ${r?.matches ?? 0} Spieltage, ${r?.fixtures ?? 0} Termine${r?.newPlayers?.length ? `, ${r.newPlayers.length} neue Spieler` : ''}`);
   } catch (e) { toast((e as Error).message); }
@@ -52,7 +57,9 @@ async function doSync() {
 
 function syncLine() {
   const s = S.sync, when = s?.finished ? new Date(s.finished).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : null;
-  return html`<div class="sync small mut"><span>Daten von portal.3k-darts.com${when ? ` · zuletzt abgeglichen ${when}` : ' · noch nicht abgeglichen'}. Aktualisiert sich automatisch alle paar Stunden.</span>
+  return html`<div class="sync small mut"><span>Daten von portal.3k-darts.com${when ? ` · zuletzt abgeglichen ${when}` : ' · noch nicht abgeglichen'}.
+    ${s?.partial ? html`<b class="down">Der erste Abgleich ist noch nicht vollständig${isAdmin() ? ', bitte „Jetzt abgleichen“ klicken' : ''}.</b>` : 'Aktualisiert sich automatisch alle paar Stunden.'}
+    ${s?.errors?.length ? html`<b class="down">Hinweis: ${s.errors[0]}</b>` : nothing}</span>
     ${isAdmin() ? html`<button @click=${doSync}>Jetzt abgleichen</button>` : nothing}</div>`;
 }
 
