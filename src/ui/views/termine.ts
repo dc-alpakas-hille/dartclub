@@ -1,9 +1,11 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, canManage, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
+  S, calendarToken, canManage, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
 } from '../../data/store';
 import { MONTHS, WD, dShort, hm, uuid, ymd } from '../../lib/util';
-import { U, choose, confirm, pinPad, rerender, toast } from '../core';
+import { U, choose, confirm, pinPad, prompt, rerender, toast } from '../core';
+import { functionUrl } from '../../data/supabase';
+import { downloadIcs } from '../../lib/ics';
 
 const LABEL: Record<Rsvp, string> = { y: 'Ich bin dabei', m: 'Vielleicht', n: 'Kann nicht' };
 
@@ -36,6 +38,39 @@ async function managePlayer(m: Match, pid: string) {
   if (v === 'L') setLineup(m.id, pid, !up);
   else setRsvp(m.id, pid, v === 'x' ? null : (v as Rsvp));
   rerender();
+}
+
+const matchTitle = (m: Match) => `${team(m.teamId)?.league ?? ''}: ${m.home ? 'Heim gegen' : 'Auswärts bei'} ${m.opponent}${m.competition !== 'Liga' ? ` (${m.competition})` : ''}`;
+
+function toCalendar(m: Match) {
+  const d = new Date(m.startsAt);
+  downloadIcs({ uid: m.id, start: d, hours: 4, title: matchTitle(m), location: [m.venue, m.address].filter(Boolean).join(', ') || undefined,
+    description: `${team(m.teamId)?.name ?? ''}\nZu- und Absagen in der Vereins-App.` }, `Spiel ${ymd(d)} ${m.opponent}.ics`.replace(/[^\p{L}\p{N} .-]/gu, ''));
+}
+
+/** Kalender-Abo: Adresse mit Vereins-Token und gewählten Mannschaften */
+function calendarPanel() {
+  const c = (U.cal ??= { teams: me()?.teams.length ? [...me()!.teams] : S.teams.map(t => t.id), token: null as string | null, busy: false });
+  if (!c.token && !c.busy) { c.busy = true; calendarToken().then(t => { c.token = t; }).catch(e => toast((e as Error).message)).finally(() => { c.busy = false; rerender(); }); }
+  const url = c.token ? `${functionUrl('calendar')}?t=${c.token}${c.teams.length && c.teams.length < S.teams.length ? '&teams=' + c.teams.join(',') : ''}` : '';
+  const webcal = url.replace(/^https?:/, 'webcal:');
+  const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Adresse kopiert'); } catch { prompt('Adresse kopieren', 'Bitte markieren und kopieren:', '', url); } };
+  const renew = async () => {
+    if (!await confirm('Neue Kalenderadresse erzeugen?', 'Alle bisherigen Kalender-Abos im Verein hören dann auf, sich zu aktualisieren, und müssen neu eingerichtet werden. Nur nötig, wenn die Adresse in falsche Hände geraten ist.', 'Neu erzeugen', true)) return;
+    try { c.token = await calendarToken(true); toast('Neue Adresse erzeugt'); rerender(); } catch (e) { toast((e as Error).message); }
+  };
+  return html`<section class="card opt cal"><h3>Spiele im eigenen Kalender</h3>
+    <p class="small">Als Abo landen alle Spiele im Kalender und aktualisieren sich von selbst, wenn sich bei 3K etwas ändert. Einzelne Spiele gehen auch über „In Kalender eintragen“ beim Termin.</p>
+    <div><label>Mannschaften</label><div class="seg sel">${S.teams.map(t => html`<button class=${c.teams.includes(t.id) ? 'on' : ''} @click=${() => {
+      const i = c.teams.indexOf(t.id); if (i >= 0) { if (c.teams.length > 1) c.teams.splice(i, 1); } else c.teams.push(t.id); rerender(); }}>${t.league}</button>`)}</div></div>
+    ${url ? html`<div class="rs"><a class="btn pri" href=${webcal}>Kalender abonnieren</a><button @click=${copy}>Adresse kopieren</button></div>
+      <details class="small"><summary>So geht's je nach Kalender</summary><ul>
+        <li><b>iPhone/iPad, Mac:</b> „Kalender abonnieren“ antippen und bestätigen.</li>
+        <li><b>Outlook (PC):</b> Adresse kopieren → Kalender → Kalender hinzufügen → Aus dem Internet abonnieren → einfügen.</li>
+        <li><b>Google Kalender (auch Android):</b> Adresse kopieren, am PC calendar.google.com öffnen → links „Weitere Kalender +“ → „Per URL“ → einfügen. Erscheint danach auch in der Handy-App.</li>
+      </ul><p class="mut">Die Adresse ist nur für Vereinsmitglieder gedacht, bitte nicht öffentlich teilen. Google aktualisiert Abos nur alle paar Stunden.</p></details>`
+      : html`<p class="mut small">Lade Kalenderadresse …</p>`}
+    <div class="rs"><button @click=${() => { U.showCal = false; rerender(); }}>Schließen</button>${isAdmin() && url ? html`<button class="lnk dang" @click=${renew}>Adresse neu erzeugen</button>` : nothing}</div></section>`;
 }
 
 function matchForm() {
@@ -72,6 +107,8 @@ export function termineView() {
     <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
     ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine kommen automatisch aus 3K. Pokalspiele und Sondertermine hier anlegen.</span>
       <button @click=${() => { U.showForm = !U.showForm; rerender(); }}>Termin anlegen</button></div>` : nothing}
+    <div class="rs calbar"><button @click=${() => { U.showCal = !U.showCal; rerender(); }}>📅 Spiele in meinen Kalender</button></div>
+    ${U.showCal ? calendarPanel() : nothing}
     ${U.showForm ? matchForm() : nothing}
     ${ms.length ? ms.map(x => {
       const t = team(x.teamId), d = new Date(x.startsAt), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
@@ -100,6 +137,7 @@ export function termineView() {
           : capNames.length ? html`<div class="small mut">Kapitän: ${capNames.join(', ')}</div>` : nothing}
         ${mine !== undefined ? html`<div class="rs">${(['y', 'm', 'n'] as Rsvp[]).map(k => html`<button class="${k}${mine === k ? ' on' : ''}" @click=${() => setRsvp(x.id, m!.id, mine === k ? null : k)}>${LABEL[k]}</button>`)}</div>`
           : isDevice() ? html`<div class="rs"><button @click=${() => rsvpOnDevice(x)}>Zu- oder absagen mit PIN</button></div>` : nothing}
+        <div class="rs"><button class="lnk" @click=${() => toCalendar(x)}>In Kalender eintragen</button></div>
         ${isAdmin() ? html`<div class="rs"><button class="lnk dang" @click=${async () => { if (await confirm('Termin löschen?', `${x.opponent} am ${dShort(ymd(d))}`, 'Löschen', true)) deleteMatch(x.id); }}>Termin löschen</button></div>` : nothing}
       </div></article>`;
     }) : html`<p class="card">Keine anstehenden Spiele.</p>`}`;

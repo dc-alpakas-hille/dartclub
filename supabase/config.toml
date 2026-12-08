@@ -15,3 +15,7 @@ verify_jwt = true
 # Abgleich mit 3K: prüft die Anmeldung selbst
 [functions.sync-3k]
 verify_jwt = false
+
+# Kalender-Abo: Kalender-Apps rufen ohne Anmeldung ab, geschützt durch den Vereins-Token in der Adresse
+[functions.calendar]
+verify_jwt = false

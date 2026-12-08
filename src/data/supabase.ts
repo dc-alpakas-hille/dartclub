@@ -9,6 +9,8 @@ export const sb = createClient(url || 'http://localhost', key || 'missing', {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'dartclub.auth' },
 });
 export const anonKey = key ?? '';
+/** Öffentliche Adresse einer Edge Function (z. B. Kalender-Abo) */
+export const functionUrl = (name: string) => `${url}/functions/v1/${name}`;
 
 /** Edge Function aufrufen, Antwort als JSON */
 export async function invoke(name: string, body: unknown, token = anonKey): Promise<{ ok: boolean; status: number; json: any }> {

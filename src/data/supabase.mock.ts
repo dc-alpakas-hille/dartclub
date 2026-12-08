@@ -151,6 +151,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     if (a.p_status) DB.rsvps.push({ match_id: a.p_match, player_id: a.p_player, status: a.p_status });
     return ok('ok');
   },
+  calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
   set_lineup: a => {
     if (!canManage(a.p_match)) return err('nur Kapitäne oder Admins', '42501');
     const m = DB.matches.find(x => x.id === a.p_match);
@@ -191,6 +192,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
 
 export const configured = true;
 export const anonKey = 'mock';
+export const functionUrl = (name: string) => `https://beispiel.supabase.co/functions/v1/${name}`;
 export const sb = {
   from: (t: string) => new Query(t),
   rpc: (fn: string, args: any = {}) => Promise.resolve().then(() => {

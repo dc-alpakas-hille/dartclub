@@ -253,6 +253,8 @@ export async function setCaptain(pid: string, teamId: string, on: boolean) {
   await online(sb.rpc('set_captain', { p_team: teamId, p_player: pid, p_on: on }));
   await loadPlayers(); emit();
 }
+/** Geheimer Vereins-Token für das Kalender-Abo; renew (nur Admins) macht alte Abo-Adressen ungültig */
+export const calendarToken = (renew = false) => online<string>(sb.rpc('calendar_token', { p_renew: renew }));
 export const verifyPin = (pid: string, pin: string) => online<boolean>(sb.rpc('verify_pin', { p_player: pid, p_pin: pin }));
 export const setPin = async (pin: string) => { await online(sb.rpc('set_pin', { p_new: pin })); const m = me(); if (m) m.mustChange = false; emit(); };
 export const resetPin = (pid: string) => online(sb.rpc('reset_pin', { p_player: pid }));
