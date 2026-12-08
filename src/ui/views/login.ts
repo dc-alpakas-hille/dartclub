@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
 import { clubCode, loginNames, logout, pinLogin, setClubCode } from '../../data/auth';
 import { setPin } from '../../data/store';
-import { U, pinPad, rerender, toast } from '../core';
+import { U, choose, pinPad, rerender, toast } from '../core';
 import { emblem } from '../emblem';
 
 export interface LoginState { names: { id: string; name: string }[] | null; loading: boolean; error: string; busy: boolean }
@@ -40,7 +40,7 @@ export function loginView(onDone: () => void) {
     if (!pin) return;
     s.busy = true; rerender();
     try { await pinLogin(p.id, pin); U.login = null; onDone(); }
-    catch (e) { toast((e as Error).message); }
+    catch (e) { const m = (e as Error).message; toast(m === 'PIN falsch' ? 'PIN falsch. Vergessen? Ein Admin kann sie zurücksetzen.' : m); }
     s.busy = false; rerender();
   };
   return html`<section class="login">
@@ -50,8 +50,14 @@ export function loginView(onDone: () => void) {
     ${s.error ? html`<p class="down">${s.error}</p><button @click=${loadNames}>Nochmal versuchen</button>` : nothing}
     ${s.busy ? html`<p class="mut">Anmeldung läuft …</p>` : nothing}
     <div class="pgrid">${(s.names ?? []).map(p => html`<button ?disabled=${s.busy} @click=${() => pick(p)}>${p.name}</button>`)}</div>
+    <div class="rs"><button class="lnk" @click=${forgot}>PIN vergessen?</button></div>
     <p class="mut small">Vereinstablets richtet ein Admin unter „Konto“ als Vereinsgerät ein.</p></section>`;
 }
+
+/** Ohne E-Mail gibt es keine Selbst-Zurücksetzung: ein Admin setzt die PIN auf 1234 zurück */
+const forgot = () => choose('PIN vergessen?',
+  'Sag einem Admin oder dem Vorstand Bescheid. Er setzt deine PIN im Kader auf 1234 zurück (Kader → Bearbeiten → „PIN auf 1234 zurücksetzen“). Danach meldest du dich mit 1234 an und legst gleich eine neue PIN fest.',
+  [{ v: 'ok', l: 'Verstanden', cls: 'pri' }]);
 
 /** Beim ersten Anmelden muss die Start-PIN ersetzt werden */
 export function changePinView(onDone?: () => void, onLogout?: () => void) {
