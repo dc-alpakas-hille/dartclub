@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { clubCode, loginNames, pinLogin, setClubCode } from '../../data/auth';
+import { clubCode, loginNames, logout, pinLogin, setClubCode } from '../../data/auth';
 import { setPin } from '../../data/store';
 import { U, pinPad, rerender, toast } from '../core';
 import { emblem } from '../emblem';
@@ -54,7 +54,7 @@ export function loginView(onDone: () => void) {
 }
 
 /** Beim ersten Anmelden muss die Start-PIN ersetzt werden */
-export function changePinView(onDone?: () => void) {
+export function changePinView(onDone?: () => void, onLogout?: () => void) {
   const go = async () => {
     const a = await pinPad('Neue PIN wählen', 'Vier Ziffern, die du dir merken kannst.');
     if (!a) return;
@@ -65,5 +65,7 @@ export function changePinView(onDone?: () => void) {
   };
   return html`<section class="card login"><h2>Eigene PIN festlegen</h2>
     <p>Du bist mit der Start-PIN angemeldet. Bitte lege jetzt deine eigene PIN fest.</p>
-    <button class="pri" @click=${go}>PIN festlegen</button></section>`;
+    <div class="rs"><button class="pri" @click=${go}>PIN festlegen</button>
+      ${onLogout ? html`<button @click=${async () => { await logout(); onLogout(); }}>Abmelden</button>` : nothing}</div>
+    ${onLogout ? html`<p class="mut small">Falsch angemeldet oder nur zum Ausprobieren? Mit „Abmelden“ kommst du zurück zur Spielerauswahl, ohne etwas zu ändern.</p>` : nothing}</section>`;
 }

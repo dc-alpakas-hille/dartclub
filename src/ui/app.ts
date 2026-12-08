@@ -31,7 +31,7 @@ function shell() {
   if (phase === 'unconfigured') body = html`<section class="card login"><h2>Noch nicht eingerichtet</h2><p>Die Verbindung zur Datenbank fehlt. Siehe Einrichtungsanleitung (VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY).</p></section>`;
   else if (phase === 'start') body = html`<p class="mut">Lade …</p>`;
   else if (phase === 'login') body = loginView(boot);
-  else if (m?.mustChange) body = changePinView();
+  else if (m?.mustChange) body = changePinView(undefined, boot);
   else body = VIEWS[v]();
   return html`<header class="top"><div class="wrap">
       <div class="brand">${logo}<div><h1>DC Alpakas Hille</h1><span>Vereins-App</span></div></div>
