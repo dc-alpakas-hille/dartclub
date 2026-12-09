@@ -14,7 +14,9 @@ import { invoke, sb } from './supabase';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
 export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
-export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null }
+export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null; threek_participant?: number | null; threek_backend?: string | null; archived?: boolean }
+/** Frühere 3K-Saison einer Mannschaft (für das Archiv unter Ligen) */
+export interface Season { event_id: number; team_id: string | null; label: string }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
@@ -24,7 +26,7 @@ export type Rsvp = 'y' | 'm' | 'n';
 
 export interface State {
   who: Who | null;
-  teams: Team[]; players: Player[]; matches: Match[];
+  teams: Team[]; allTeams: Team[]; seasons: Season[]; players: Player[]; matches: Match[];
   rsvps: Record<string, Rsvp>;                       // Schlüssel: matchId|playerId
   lineup: Record<string, true>;                     // aufgestellt, Schlüssel: matchId|playerId
   games: GameRow[]; liga: LigaRow[];
@@ -36,7 +38,7 @@ export interface State {
 }
 
 export const S: State = {
-  who: null, teams: [], players: [], matches: [], rsvps: {}, lineup: {}, games: [], liga: [],
+  who: null, teams: [], allTeams: [], seasons: [], players: [], matches: [], rsvps: {}, lineup: {}, games: [], liga: [],
   tournaments: [], results: {}, snapshots: {}, sync: null, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
 };
 
@@ -176,9 +178,12 @@ async function loadTournaments() {
   for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb };
 }
 async function loadTeams() {
-  const { data, error } = await sb.from('teams').select('id,name,league,need,sort,threek_event,threek_org').order('sort');
+  const { data, error } = await sb.from('teams').select('id,name,league,need,sort,threek_event,threek_org,threek_participant,threek_backend,archived').order('sort');
   if (error) throw new Error(error.message);
-  S.teams = data ?? [];
+  S.allTeams = data ?? [];
+  S.teams = S.allTeams.filter(t => !t.archived);
+  const { data: ss } = await sb.from('league_seasons').select('event_id,team_id,label').order('archived_at', { ascending: false });
+  S.seasons = ss ?? [];
 }
 async function loadSnapshots() {
   const rows = await all<any>((a, b) => sb.from('league_snapshots').select('event_id,kind,data,fetched_at').range(a, b));
@@ -372,6 +377,28 @@ export function callBoard(tid: string, key: string, board: number, pa: string, p
 }
 
 // ------------------------------------------------------------------ 3K-Abgleich
+// ------------------------------------------------------------------ Mannschaften & Saisons (Admin)
+export interface Resolved { backend: string; org: number; event: number; participant: number; team: string; league: string | null; members: number; matches: number }
+/** 3K-Link prüfen: Server, Kennungen, Mannschafts- und Liganame */
+export async function resolve3k(url: string): Promise<Resolved> {
+  const { data } = await sb.auth.getSession();
+  const r = await invoke('threek-resolve', { url }, data.session?.access_token);
+  if (!r.ok) throw new Error(r.json?.error || `Fehler ${r.status}`);
+  return r.json;
+}
+export async function saveTeam(t: { id: string | null; name: string; league: string; need: number; r: Pick<Resolved, 'backend' | 'event' | 'participant' | 'org'> | null; oldLabel?: string }) {
+  const id = await online<string>(sb.rpc('team_save', {
+    p_id: t.id, p_name: t.name, p_league: t.league, p_need: t.need,
+    p_backend: t.r?.backend ?? null, p_event: t.r?.event ?? null, p_participant: t.r?.participant ?? null, p_org: t.r?.org ?? null, p_old_label: t.oldLabel ?? null,
+  }));
+  await loadTeams(); emit();
+  return id;
+}
+export async function archiveTeam(id: string, on: boolean) {
+  await online(sb.rpc('team_archive', { p_id: id, p_on: on }));
+  await loadTeams(); emit();
+}
+
 let syncing = false;
 /** Stößt den Abgleich mit 3K an. Ohne force läuft er höchstens alle 6 Stunden (prüft der Server). */
 export async function syncLiga(force = false): Promise<Record<string, any> | null> {

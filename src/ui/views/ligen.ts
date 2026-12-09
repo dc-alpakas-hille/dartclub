@@ -65,10 +65,14 @@ function syncLine() {
 
 export function ligenView() {
   const q = L();
-  const teams = S.teams.filter(t => t.threek_event) as (Team & { threek_event: number })[];
+  // aktuelle Ligen der Mannschaften, dahinter frühere Saisons (Archiv), soweit Daten vorliegen
+  const cur = (S.teams.filter(t => t.threek_event) as (Team & { threek_event: number })[]).map(t => ({ ev: t.threek_event, league: t.league, name: t.name, old: false }));
+  const old = S.seasons.filter(s => S.snapshots[String(s.event_id)]?.statistics && !cur.some(c => c.ev === s.event_id))
+    .map(s => ({ ev: s.event_id, league: s.label, name: S.allTeams.find(t => t.id === s.team_id)?.name ?? '', old: true }));
+  const teams = [...cur, ...old];
   if (!teams.length) return html`<div class="head"><h2>Ligen</h2></div><p class="card">Für die Mannschaften sind noch keine 3K-Ligen hinterlegt.</p>`;
-  if (!q.ev || !teams.some(t => t.threek_event === q.ev)) q.ev = teams[0].threek_event;
-  const team = teams.find(t => t.threek_event === q.ev)!, snap = S.snapshots[String(q.ev)] ?? {};
+  if (!q.ev || !teams.some(t => t.ev === q.ev)) q.ev = teams[0].ev;
+  const team = teams.find(t => t.ev === q.ev)!, snap = S.snapshots[String(q.ev)] ?? {};
   const ourTeam = snap.meta?.team ?? team.name;
   const all = rowsOf(snap, ourTeam);
   const pool = all.filter(r => q.typ === 'a' || (q.typ === 'd') === r.dbl);
@@ -91,8 +95,11 @@ export function ligenView() {
   };
   const seg = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, l]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${l}</button>`)}</div>`;
   const perf = (snap.performance ?? []).filter(c => c.e.length);
-  return html`<div class="head"><h2>Ligen</h2>${seg(q.ev, teams.map(t => [t.threek_event, t.league] as [number, string]), v => { q.ev = v; })}</div>
-    ${syncLine()}
+  return html`<div class="head"><h2>Ligen</h2>${seg(q.ev, cur.map(t => [t.ev, t.league] as [number, string]), v => { q.ev = v; })}</div>
+    ${old.length ? html`<div class="ctl"><label class="small mut" style="display:flex;gap:8px;align-items:center">Frühere Saisons
+      <select @change=${(e: Event) => { const v = Number((e.target as HTMLSelectElement).value); if (v) { q.ev = v; rerender(); } }}>
+        <option value="">– auswählen –</option>${old.map(o => html`<option value=${o.ev} ?selected=${o.ev === q.ev}>${o.league}</option>`)}</select></label></div>` : nothing}
+    ${team.old ? html`<p class="sync small mut">Archiv: ${team.league}. Diese Saison ist abgeschlossen und wird nicht mehr abgeglichen.</p>` : syncLine()}
     ${!snap.statistics ? html`<p class="card">Für ${team.league} liegen noch keine Daten vor. ${isAdmin() ? 'Mit „Jetzt abgleichen“ holst du sie von 3K.' : 'Sie werden beim nächsten Abgleich geholt.'}</p>` : html`
     <div class="kpis">
       <div class="card kpi"><span>Liga-Ø ${q.typ === 'd' ? '(Doppel)' : q.typ === 's' ? '(Einzel)' : ''}</span><div class="num">${fmt(mu, 2)}</div></div>

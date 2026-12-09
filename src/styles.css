@@ -220,3 +220,8 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .checkbtn{color:light-dark(#fff,#0e0e0e)}
 @media (max-width:600px){.ingame .pc .last{gap:3px}.ingame .pc .last span:not(.mut){flex:1 1 0;min-width:0;text-align:center;font-size:15px;padding:4px 2px}}
 @media (max-width:600px){.ingame .pc .last{gap:2px}.ingame .pc .last span:not(.mut){font-size:14px;padding:4px 1px;border-radius:6px}}
+
+/* Mannschaften & Saison */
+.mteams{margin-bottom:14px}.mteams summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:6px}
+.mteams .prow{align-items:center}.tform{margin-top:12px;border:2px solid var(--ab)}
+p.ok{color:var(--g)}

@@ -61,7 +61,7 @@ function x01FromStats(rows: Any[]) {
 
 async function runSync(db: SupabaseClient, deadline: number) {
   const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
-  const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null);
+  const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
   const { data: players } = await db.from('players').select('id, name, archived');
   const byName = new Map<string, string>();
   for (const p of players ?? []) if (!p.archived) byName.set(nm(p.name).toLowerCase(), p.id);
@@ -74,7 +74,8 @@ async function runSync(db: SupabaseClient, deadline: number) {
       const p = await get(`${B}/participant/${me}`);
       res.teams.push(t.league);
 
-      // Kader
+      // Kader (nach einem Saisonwechsel: wer im neuen 3K-Kader fehlt, wird aus der Mannschaft genommen)
+      const roster: string[] = [];
       for (const tm of p.participant?.teamSeason?.teamMembers ?? []) {
         const name = nm(tm.member?.player?.firstnameLastname ?? tm.displayName ?? '');
         if (!name) continue;
@@ -85,7 +86,13 @@ async function runSync(db: SupabaseClient, deadline: number) {
           pid = data as string; byName.set(name.toLowerCase(), pid); res.newPlayers.push(name);
         }
         await db.from('team_members').upsert({ team_id: t.id, player_id: pid }, { onConflict: 'team_id,player_id', ignoreDuplicates: true });
+        roster.push(pid);
         await db.from('players').update({ kind: 'liga' }).eq('id', pid).eq('kind', 'mitglied');
+      }
+
+      if (t.roster_reset && roster.length) {
+        await db.from('team_members').delete().eq('team_id', t.id).not('player_id', 'in', `(${roster.join(',')})`);
+        await db.from('teams').update({ roster_reset: false }).eq('id', t.id);
       }
 
       // Offene Spiele

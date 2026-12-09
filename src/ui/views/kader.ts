@@ -4,6 +4,7 @@ import {
 } from '../../data/store';
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
+import { mannschaftenSection } from './mannschaften';
 
 const KIND: Record<Kind, string> = { liga: 'Ligaspieler', mitglied: 'Vereinsmitglied ohne Liga', gast: 'Gast (nur heute)' };
 
@@ -46,6 +47,7 @@ export function kaderView() {
   const mem = act.filter(p => p.kind === 'mitglied'), gst = act.filter(p => p.kind === 'gast');
   return html`<div class="head"><h2>Kader</h2></div>
     ${adm ? nothing : html`<p class="mut small">Bearbeiten können nur Admins.</p>`}
+    ${mannschaftenSection()}
     ${S.teams.map(t => { const ps = act.filter(p => p.teams.includes(t.id)); return html`<section class="card team"><div class="lg">${t.league}</div><h3>${t.name}</h3>
       <p class="mut small">${ps.length} Spieler · mindestens ${t.need} pro Spieltag</p>${ps.map(p => row(p, t.id))}</section>`; })}
     <section class="card team"><div class="lg">Ohne Ligabetrieb</div><h3>Vereinsmitglieder</h3>

@@ -157,6 +157,25 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     if (a.p_status) DB.rsvps.push({ match_id: a.p_match, player_id: a.p_player, status: a.p_status });
     return ok('ok');
   },
+  team_save: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    DB.league_seasons ??= [];
+    if (!a.p_id) {
+      let id = a.p_league.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'team', k = 1; const base = id;
+      while (DB.teams.some(t => t.id === id)) id = base + '-' + ++k;
+      DB.teams.push({ id, name: a.p_name, league: a.p_league, need: a.p_need, sort: DB.teams.length, threek_event: a.p_event, threek_participant: a.p_participant, threek_org: a.p_org, threek_backend: a.p_backend, archived: false });
+      return ok(id);
+    }
+    const t = DB.teams.find(x => x.id === a.p_id); if (!t) return err('Mannschaft nicht gefunden');
+    if (t.threek_event && t.threek_event !== a.p_event) DB.league_seasons.push({ event_id: t.threek_event, team_id: t.id, label: a.p_old_label || t.league, archived_at: new Date().toISOString() });
+    Object.assign(t, { name: a.p_name, league: a.p_league, need: a.p_need, threek_event: a.p_event, threek_participant: a.p_participant, threek_org: a.p_org, threek_backend: a.p_backend });
+    return ok(t.id);
+  },
+  team_archive: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    const t = DB.teams.find(x => x.id === a.p_id); if (!t) return err('Mannschaft nicht gefunden');
+    t.archived = a.p_on; return ok(null);
+  },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
   delete_game: a => {
     if (!isAdmin()) return err('nur für Admins', '42501');
@@ -257,6 +276,11 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
     return tok(p.auth_user);
   }
   if (name === 'sync-3k') return { ok: true, status: 200, json: { skipped: 'kürzlich abgeglichen' } };
+  if (name === 'threek-resolve') {
+    const m = String(body.url ?? '').match(/events\/(\d+)\/event\/(\d+)\/participants?\/(\d+)/);
+    if (!m) return fail(400, 'Das sieht nicht wie ein 3K-Link aus.');
+    return { ok: true, status: 200, json: { backend: 'backend5.3k-darts.com/2k-backend5', org: +m[1], event: +m[2], participant: +m[3], team: 'DC Alpakas Hille 3', league: 'MKL B Liga 2027', members: 7, matches: 14 } };
+  }
   if (name === 'device-register') {
     if (!isAdmin()) return fail(403, 'Nur Admins können Vereinsgeräte einrichten');
     const uid = 'd-' + crypto.randomUUID();
