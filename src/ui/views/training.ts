@@ -250,7 +250,7 @@ function x01Input(g: Game) {
 }
 
 /** Die letzten Aufnahmen eines Spielers im laufenden Leg, neueste zuerst (überworfen = durchgestrichen) */
-function lastScores(g: Game, pid: string, leg?: number, n = 3) {
+function lastScores(g: Game, pid: string, leg?: number, n = 5) {
   const vs = g.visits.filter(v => v.playerId === pid && (leg === undefined || v.leg === leg)).slice(-n).reverse();
   if (!vs.length) return html`<div class="last"><span class="mut">noch keine Aufnahme</span></div>`;
   return html`<div class="last">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.score}</span>`)}</div>`;
