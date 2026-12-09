@@ -33,6 +33,8 @@ function shell() {
   else if (phase === 'login') body = loginView(boot);
   else if (m?.mustChange) body = changePinView(undefined, boot);
   else body = VIEWS[v]();
+  // Spielansicht am Handy: kompakter, damit Anzeige und Tastenfeld ohne Scrollen passen
+  document.documentElement.classList.toggle('ingame', loggedIn && v === 'training' && !!S.cur && !U.result);
   return html`<header class="top"><div class="wrap">
       <div class="brand">${logo}<div><h1>DC Alpakas Hille</h1><span>Vereins-App</span></div></div>
       ${loggedIn ? html`<a class="who" href="#konto">${who || 'Konto'}</a>` : nothing}</div>

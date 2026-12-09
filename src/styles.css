@@ -172,3 +172,34 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .regme button{flex-shrink:0;white-space:nowrap}
 .teams{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .checkbtn{width:100%;min-height:56px;margin:6px 0 10px;font-size:20px;font-weight:800;background:var(--g);border-color:var(--g);color:#fff;border-radius:12px}
+
+/* Laufendes Spiel am Handy: alles auf einen Bildschirm */
+@media (max-width:600px){
+  .ingame .top>.wrap:first-child{display:none}
+  .ingame .tabs a{padding:8px 12px 9px}
+  .ingame main{padding-top:8px}
+  .ingame .gbar{margin-bottom:8px;gap:6px}
+  .ingame .gbar h2{font-size:20px;width:100%}
+  .ingame .gbar .rs{display:flex;gap:6px;width:100%}
+  .ingame .gbar .rs button{flex:1;min-height:36px;padding:0 6px;font-size:13px}
+  .ingame .gm{gap:8px}
+  .ingame .sb{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .ingame .pc{padding:8px 10px;border-radius:12px}
+  .ingame .pc .big{font-size:46px;margin:2px 0}
+  .ingame .pc .co{font-size:15px;min-height:18px}
+  .ingame .pc .st{font-size:12px}
+  .ingame .pc:has(.avgs){display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}
+  .ingame .pc:has(.avgs)>.nm,.ingame .pc:has(.avgs)>.co,.ingame .pc:has(.avgs)>.st{grid-column:1/-1}
+  .ingame .pc:has(.avgs)>.big{grid-column:1;grid-row:2}.ingame .pc:has(.avgs)>.avgs{grid-column:2;grid-row:2}
+  .ingame .gbar .rs button{white-space:nowrap}
+  .ingame .pc .avgs{justify-content:flex-end;flex-wrap:wrap;gap:4px 12px;margin:0}
+  .ingame .pc .avgs b{font-size:17px}.ingame .pc .avgs small{font-size:10px}
+  .ingame .inp{padding:10px}
+  .ingame .inp>.mut.small:first-child{font-size:12px;margin-bottom:4px}
+  .ingame .inp .disp{font-size:40px;min-height:50px;padding:4px 10px;margin-bottom:6px}
+  .ingame .quick{gap:5px;margin-bottom:6px}.ingame .quick button{min-height:38px;font-size:18px}
+  .ingame .kp{gap:6px}.ingame .kp button{min-height:48px;font-size:24px}
+  .ingame .inp>p.small{display:none}
+  .ingame .checkbtn{min-height:44px;margin:2px 0 6px;font-size:18px}
+  .ingame .dgrid button{min-height:42px}
+}
