@@ -171,3 +171,4 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .tl.open{border-left:4px solid var(--ab)}
 .regme button{flex-shrink:0;white-space:nowrap}
 .teams{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.checkbtn{width:100%;min-height:56px;margin:6px 0 10px;font-size:20px;font-weight:800;background:var(--g);border-color:var(--g);color:#fff;border-radius:12px}

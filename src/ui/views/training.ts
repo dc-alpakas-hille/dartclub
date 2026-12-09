@@ -238,7 +238,10 @@ function x01Input(g: Game) {
     rerender();
   };
   U.keyHandler = key;
+  // Rest ist in einer Aufnahme checkbar → ein Tipp auf "Check" trägt genau den Rest ein, danach nur noch die Rückfragen
+  const rest = x01Cur(g).rest, canCheck = x01CheckTotal(g, rest).kind === 'finish';
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Punkte dieser Aufnahme</div>
+    ${canCheck ? html`<button class="checkbtn" @click=${() => { t.inp = ''; x01Total(g, rest); }}>✓ Check ${rest}</button>` : nothing}
     <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div>
     <div class="quick">${[26, 41, 45, 60, 81, 85, 100, 121, 140, 180].map(n => html`<button @click=${() => x01Total(g, n)}>${n}</button>`)}</div>
     <div class="kp">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => html`<button @click=${() => key(String(n))}>${n}</button>`)}
