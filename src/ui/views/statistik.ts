@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
+import { METRIC, avg3, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, player } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
@@ -37,7 +37,7 @@ function vereinCols(t: GameType, sample: Rec[]): VCol[] {
     return [
       { l: '3-Dart-Ø', v: avg3 },
       { l: '9-Dart-Ø', v: l => { const d = sumOf(l, 'f9d'); return d ? (sumOf(l, 'f9p') / d) * 3 : NaN; } },
-      { l: 'Checkout-Quote', v: l => { const d = sumOf(l, 'coD'); return d ? (sumOf(l, 'coH') / d) * 100 : NaN; }, f: n => fmt(n, 0) + ' %' },
+      { l: 'Checkout-Quote', v: coRate, f: n => fmt(n, 0) + ' %' },
       { l: 'Höchstes Checkout', v: l => Math.max(0, ...X(l).map(s => s.hi || 0)) || NaN, f: n => fmt(n, 0) },
       { l: '180', v: l => sumOf(l, 'n180'), f: n => fmt(n, 0) },
       { l: '140+', v: l => sumOf(l, 'n140'), f: n => fmt(n, 0) },
@@ -77,7 +77,7 @@ function vereinView(t: GameType, from: string) {
   };
   const th = (i: number, l: string) => html`<th class="r"><button class="th" @click=${() => { if (v.sort === i) v.dir = -v.dir; else { v.sort = i; v.dir = -1; } rerender(); }}>${l}${sc === i ? (v.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
   return html`<div class="ctl"><div class="seg">${src.map(([k, l]) => html`<button class=${v.src === k ? 'on' : ''} @click=${() => { v.src = k as any; rerender(); }}>${l}</button>`)}</div></div>
-    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht. Spaltenkopf antippen zum Sortieren.</p>
+    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht.${t === 'x01' ? ' Die Checkout-Quote kommt nur aus App-Spielen, weil 3K keine Darts aufs Doppel liefert.' : ''} Spaltenkopf antippen zum Sortieren.</p>
     ${rows.length ? html`<div class="card lgwrap"><table class="t lgt vt"><thead><tr><th class="r">#</th><th>Spieler</th>${th(-1, 'Einheiten')}${cols.map((c, i) => th(i, c.l))}</tr></thead>
       <tbody>${rows.map((r, k) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${k + 1}</td><td><button class="lnk" @click=${() => { st().p = r.p.id; v.on = false; rerender(); }}>${r.p.name}</button></td>
         <td class="r">${r.l.length}</td>${cols.map((_, i) => html`<td class="r">${show(r, i)}</td>`)}</tr>`)}</tbody></table></div>`
