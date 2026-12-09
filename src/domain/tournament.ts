@@ -9,8 +9,11 @@ export interface TourCfg {
   fmt: TourFormat; groups: number; adv: number;
   bo: { grp: number; r: number; qf: number; sf: number; f: number };
   start: number; dout: boolean; boards: number; seed: 'avg' | 'rand';
+  /** true = Format folgt automatisch der Teilnehmerzahl (bis jemand es von Hand ändert) */
+  auto?: boolean;
 }
-export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null }
+/** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
+export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }
 export interface TourResult { key: string; la: number | null; lb: number | null; board: number | null; pa?: string | null; pb?: string | null }
 
 export interface TMatch {
@@ -24,6 +27,24 @@ export interface TourView { groups: string[][] | null; matches: TMatch[]; done: 
 export const roundName = (n: number) => n === 2 ? 'Finale' : n === 4 ? 'Halbfinale' : n === 8 ? 'Viertelfinale' : n === 16 ? 'Achtelfinale' : 'Runde der ' + n;
 export const boForSize = (c: TourCfg, n: number) => n === 2 ? c.bo.f : n === 4 ? c.bo.sf : n === 8 ? c.bo.qf : c.bo.r;
 export const suggestBo = (n: number) => { const x = n <= 8 ? 5 : 3; return { grp: x, r: x, qf: x, sf: 7, f: 7 }; };
+
+/**
+ * Format nach Teilnehmerzahl, damit jeder möglichst viele Spiele hat:
+ * unter 8 jeder gegen jeden, ab 8 Gruppen (je bis 6 Spieler) mit K.-o.-Runde der besten zwei.
+ */
+export function autoCfg(n: number, base: TourCfg): TourCfg {
+  const grp = n >= 8, groups = n <= 12 ? 2 : 4;
+  return { ...base, fmt: grp ? 'grp' : 'liga', groups, adv: 2, bo: suggestBo(n), auto: true };
+}
+
+/** Spiele je Spieler (ohne K.-o.-Runde) und Größe der K.-o.-Runde, für die Anzeige */
+export function planInfo(c: TourCfg, n: number): string {
+  if (n < 2) return 'Mindestens 2 Teilnehmer nötig';
+  if (c.fmt === 'liga') return `${n - 1} Spiele für jeden`;
+  if (c.fmt === 'ko') return `K.-o.-System, ${Math.ceil(Math.log2(n))} Runden`;
+  const sizes = groupsOf(c, Array.from({ length: n }, (_, i) => String(i))).map(g => g.length), lo = Math.min(...sizes) - 1, hi = Math.max(...sizes) - 1;
+  return `${c.groups} Gruppen, ${lo === hi ? lo : `${lo} bis ${hi}`} Gruppenspiele für jeden, dann K.-o.-Runde mit ${c.groups * c.adv}`;
+}
 
 export function seedOrder(n: number): number[] {
   let o = [1];

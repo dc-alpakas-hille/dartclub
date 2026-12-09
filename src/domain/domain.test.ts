@@ -175,3 +175,25 @@ describe('121 / 170', () => {
     expect(summarize(g).a).toMatchObject({ att: 2, checks: 1, cDarts: 7 });
   });
 });
+
+import { c80State, x01LegAvgs } from './engine';
+describe('Check80', () => {
+  it('Zahl bleibt bis zum Check, Runde wird zu Ende gespielt', () => {
+    const g: Game = { id: 'e', type: 'c80', cfg: { rounds: 2, targets: [40, 61] }, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(vt(g, 40, 1, 1));            // a checkt 40
+    g.visits.push(vt(g, 20));                  // b verfehlt 40
+    expect(c80State(g).players.b.target).toBe(40);
+    g.visits.push(vt(g, 61, 2, 1));            // a checkt 61 → fertig, b darf noch
+    let s = c80State(g); expect(s.over).toBe(false); expect(s.turn).toBe(1);
+    g.visits.push(vt(g, 40, 1, 1));            // b checkt 40, hat aber noch nicht alle
+    s = c80State(g); expect(s.over).toBe(true); expect(s.winner).toBe('a');
+    expect(summarize(g).a).toMatchObject({ n: 2, total: 2, visits: 2, first: 2 });
+  });
+});
+describe('X01 Leg-Average', () => {
+  it('rechnet je Leg', () => {
+    const g: Game = { id: 'f', type: 'x01', cfg: { start: 101, legs: 2, dout: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(vt(g, 60)); g.visits.push(vt(g, 41, 3, 1)); g.visits.push(vt(g, 101, 3, 1));
+    expect(x01LegAvgs(g).a.map(x => Math.round(x * 10) / 10)).toEqual([50.5, 101]);
+  });
+});

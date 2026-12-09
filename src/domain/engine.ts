@@ -5,7 +5,7 @@
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, BobSummary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
+  AtcCfg, AtcSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
 } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
@@ -43,8 +43,19 @@ export function x01State(g: Game): X01State {
 export const isCo = (g: Game) => g.type === 'c121' || g.type === 'c170';
 export function x01Cur(g: Game): { pid: string; rest: number; leg: number; dout: boolean; target?: number } {
   if (isCo(g)) { const s = coState(g), pid = g.pids[s.turn], P = s.players[pid]; return { pid, rest: P.rest, leg: P.att, dout: true, target: P.target }; }
+  if (g.type === 'c80') { const s = c80State(g), pid = g.pids[s.turn], P = s.players[pid]; return { pid, rest: P.target ?? 0, leg: P.idx, dout: true, target: P.target ?? undefined }; }
   const s = x01State(g), pid = g.pids[s.turn];
   return { pid, rest: s.players[pid].rest, leg: s.leg, dout: (g.cfg as X01Cfg).dout };
+}
+
+/** 3-Dart-Average je Spieler und Leg (Index = Leg), überworfene Aufnahmen zählen mit 0 Punkten */
+export function x01LegAvgs(g: Game): Record<string, number[]> {
+  const acc: Record<string, { p: number; d: number }[]> = Object.fromEntries(g.pids.map(p => [p, []]));
+  for (const v of g.visits) {
+    const L = (acc[v.playerId][v.leg] ??= { p: 0, d: 0 });
+    L.p += v.score; L.d += v.dartsThrown;
+  }
+  return Object.fromEntries(g.pids.map(p => [p, Array.from(acc[p], L => (L && L.d ? (L.p / L.d) * 3 : NaN))]));
 }
 
 export type X01Check =
@@ -302,6 +313,35 @@ export function coState(g: Game): CoState {
   return { players, turn, over, winner };
 }
 
+// ======================================================================= Check80
+
+export interface C80Player { idx: number; target: number | null; tries: number; visits: number; darts: number; first: number; coD: number; done: boolean }
+export interface C80State { players: Record<string, C80Player>; turn: number; over: boolean; winner: string | null }
+
+/**
+ * Jede Aufnahme ist ein Versuch, die aktuelle Zahl auszumachen (Double Out). Nicht geschafft: Zahl bleibt.
+ * Wer zuerst alle Zahlen checkt, gewinnt. Die Runde wird zu Ende gespielt, damit alle gleich viele Aufnahmen haben;
+ * schaffen es mehrere in derselben Runde, entscheiden die wenigeren Darts.
+ */
+export function c80State(g: Game): C80State {
+  const T = (g.cfg as C80Cfg).targets, players: Record<string, C80Player> = {};
+  g.pids.forEach(p => (players[p] = { idx: 0, target: T[0] ?? null, tries: 0, visits: 0, darts: 0, first: 0, coD: 0, done: !T.length }));
+  for (const v of g.visits) {
+    const P = players[v.playerId];
+    P.visits++; P.darts += v.dartsThrown; P.coD += v.doubleDarts; P.tries++;
+    if (v.finish) {
+      if (P.tries === 1) P.first++;
+      P.idx++; P.tries = 0; P.target = T[P.idx] ?? null; P.done = P.idx >= T.length;
+    }
+  }
+  const fin = g.pids.filter(p => players[p].done), cap = fin.length ? Math.min(...fin.map(p => players[p].visits)) : Infinity;
+  const open = g.pids.filter(p => !players[p].done && players[p].visits < cap);
+  const over = fin.length > 0 && open.length === 0;
+  const turn = open.length ? g.pids.indexOf(open.reduce((b, p) => (players[p].visits < players[b].visits ? p : b), open[0])) : 0;
+  const winner = over ? fin.reduce((b, p) => (players[p].visits < players[b].visits || (players[p].visits === players[b].visits && players[p].darts < players[b].darts) ? p : b), fin[0]) : null;
+  return { players, turn, over, winner };
+}
+
 // ======================================================================= Allgemein
 
 export function currentPlayer(g: Game): string {
@@ -309,6 +349,7 @@ export function currentPlayer(g: Game): string {
   if (g.type === 'cri') return g.pids[criState(g).turn];
   if (g.type === 'hs') return g.pids[hsState(g).turn];
   if (isCo(g)) return g.pids[coState(g).turn];
+  if (g.type === 'c80') return g.pids[c80State(g).turn];
   return g.pids[hitState(g).turn];
 }
 
@@ -317,6 +358,7 @@ export function winnerOf(g: Game): string | null {
   if (g.type === 'cri') return criState(g).winner;
   if (g.type === 'hs') return hsState(g).winner;
   if (isCo(g)) return coState(g).winner;
+  if (g.type === 'c80') return c80State(g).winner;
   return hitState(g).winner;
 }
 
@@ -325,6 +367,10 @@ export function summarize(g: Game): Record<string, Summary> {
   if (g.type === 'cri') {
     const s = criState(g);
     return Object.fromEntries(g.pids.map(p => [p, { marks: s.players[p].marks, rounds: s.players[p].rounds, pts: s.players[p].pts } satisfies CriSummary]));
+  }
+  if (g.type === 'c80') {
+    const s = c80State(g), n = (g.cfg as C80Cfg).targets.length;
+    return Object.fromEntries(g.pids.map(p => { const P = s.players[p]; return [p, { n: P.idx, total: n, visits: P.visits, darts: P.darts, first: P.first, coD: P.coD } satisfies C80Summary]; }));
   }
   if (isCo(g)) {
     const s = coState(g);

@@ -13,7 +13,7 @@ const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } 
 export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train'): Rec[] {
   const out: Rec[] = [];
   if (only !== 'liga') for (const g of S.games) {
-    if (g.type !== type || g.date < from || !g.pl[pid]) continue;
+    if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats) continue;
     const s = g.pl[pid].summary;
     out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s) });
   }

@@ -28,6 +28,12 @@ function seed() {
   DB.rsvps = [{ match_id: 'm1', player_id: 'p1', status: 'y' }, { match_id: 'm1', player_id: 'p2', status: 'm' }];
   DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.tournaments = []; DB.tournament_results = [];
   DB.devices = [];
+  // Mittwochs-Trainingsturnier mit offener Anmeldung
+  const wed = new Date(); wed.setDate(wed.getDate() + ((3 - wed.getDay() + 7) % 7));
+  const wd = `${wed.getFullYear()}-${String(wed.getMonth() + 1).padStart(2, '0')}-${String(wed.getDate()).padStart(2, '0')}`;
+  DB.tournaments.push({ id: 'aaaaaaaa-0000-4000-8000-000000000001', name: `Trainingsturnier ${wd.slice(8)}.${wd.slice(5, 7)}.${wd.slice(0, 4)}`, played_on: wd, status: 'open', kind: 'weekly',
+    entrants: ['p1', 'p2', 'p3', 'p4'], created_by: null, deleted: false,
+    config: { fmt: 'liga', groups: 2, adv: 2, bo: { grp: 5, r: 5, qf: 5, sf: 7, f: 7 }, start: 501, dout: true, boards: 2, seed: 'avg', auto: true } });
   // Verlauf: ein paar 501-Spiele pro Spieler über 60 Tage
   let k = 0;
   for (const [pid, base] of [['p0', 58], ['p1', 54], ['p2', 63], ['p3', 46]] as [string, number][]) {
@@ -152,6 +158,27 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     return ok('ok');
   },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
+  tour_register: a => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);
+    if (!t) return err('Turnier nicht gefunden');
+    if (t.status !== 'open') return err('Das Turnier läuft schon, die Anmeldung ist geschlossen');
+    t.entrants = a.p_on ? (t.entrants.includes(a.p_player) ? t.entrants : [...t.entrants, a.p_player]) : t.entrants.filter((x: string) => x !== a.p_player);
+    return ok(t.entrants);
+  },
+  tour_configure: a => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);
+    if (!t) return err('Turnier nicht gefunden');
+    if (DB.tournament_results.some(r => r.tournament_id === t.id && r.la != null)) return err('Es sind schon Ergebnisse eingetragen, das Format lässt sich nicht mehr ändern');
+    if (a.p_entrants) {
+      if ([...a.p_entrants].sort().join() !== [...t.entrants].sort().join()) return err('Die Teilnehmerliste hat sich gerade geändert, bitte nochmal versuchen');
+      DB.tournament_results = DB.tournament_results.filter(r => r.tournament_id !== t.id);
+      t.entrants = a.p_entrants;
+    }
+    t.config = a.p_cfg; if (a.p_start) t.status = 'running';
+    return ok(null);
+  },
   set_lineup: a => {
     if (!canManage(a.p_match)) return err('nur Kapitäne oder Admins', '42501');
     const m = DB.matches.find(x => x.id === a.p_match);
@@ -178,7 +205,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   save_game: ({ p }) => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     if (DB.games.some(g => g.id === p.id)) return ok(null);
-    DB.games.push({ id: p.id, type: p.type, cfg: p.cfg, source: p.source, tournament_id: p.tournament_id, complete: p.complete, started_at: p.started_at, input_mode: p.input_mode });
+    DB.games.push({ id: p.id, type: p.type, cfg: p.cfg, source: p.source, tournament_id: p.tournament_id, complete: p.complete, started_at: p.started_at, input_mode: p.input_mode, in_stats: p.in_stats !== false });
     for (const x of p.players) DB.game_players.push({ game_id: p.id, ...x });
     for (const v of p.visits) DB.visits.push({ game_id: p.id, ...v });
     if (p.result && p.tournament_id) {

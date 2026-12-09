@@ -159,3 +159,14 @@ button.chip.tap.y{background:var(--gs)}button.chip.tap.m{background:var(--ys)}bu
 a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:inherit}
 a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .calbar{margin:0 0 12px}.cal{margin-bottom:14px}.cal ul{padding-left:18px;margin:6px 0}
+
+/* X01: Average je Leg und Spiel */
+.pc .avgs{display:flex;gap:16px;margin:4px 0 2px}.pc .avgs span{display:flex;flex-direction:column}
+.pc .avgs small{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}.pc .avgs b{font-size:20px;font-variant-numeric:tabular-nums}
+.lt td.lw{outline:2px solid var(--ab);outline-offset:-3px;font-weight:700}
+
+/* Offene Turnieranmeldung */
+.regme{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;border-left:4px solid var(--ab)}
+.regme.in{border-left-color:var(--g)}
+.tl.open{border-left:4px solid var(--ab)}
+.regme button{flex-shrink:0;white-space:nowrap}

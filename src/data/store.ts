@@ -7,7 +7,7 @@
  */
 import { del, get, set } from 'idb-keyval';
 import { summarize, winnerOf, legsOf } from '../domain/engine';
-import type { Tournament, TourResult } from '../domain/tournament';
+import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
 import type { Game, GameType, Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
@@ -16,7 +16,7 @@ export type Kind = 'liga' | 'mitglied' | 'gast';
 export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
-export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
+export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
 export interface Snapshot { statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
 export interface Who { player: string | null; admin: boolean; device: string | null }
@@ -155,9 +155,9 @@ async function loadMatches() {
 }
 async function loadGames() {
   const rows = await all<any>((a, b) => sb.from('games')
-    .select('id,type,started_at,source,tournament_id,complete,game_players(player_id,won,summary)').order('started_at').range(a, b));
+    .select('id,type,started_at,source,tournament_id,complete,in_stats,game_players(player_id,won,summary)').order('started_at').range(a, b));
   const fresh: GameRow[] = rows.map(g => ({
-    id: g.id, type: g.type, date: localDate(g.started_at), source: g.source, tournamentId: g.tournament_id, complete: g.complete,
+    id: g.id, type: g.type, date: localDate(g.started_at), source: g.source, tournamentId: g.tournament_id, complete: g.complete, inStats: g.in_stats !== false,
     pl: Object.fromEntries(g.game_players.map((x: any) => [x.player_id, { summary: x.summary, won: x.won }])),
   }));
   // Lokal gespeicherte, noch nicht hochgeladene Spiele behalten
@@ -171,7 +171,7 @@ async function loadTournaments() {
     all<any>((a, b) => sb.from('tournaments').select('*').eq('deleted', false).order('played_on', { ascending: false }).range(a, b)),
     all<any>((a, b) => sb.from('tournament_results').select('*').range(a, b)),
   ]);
-  S.tournaments = ts.map(t => ({ id: t.id, name: t.name, date: t.played_on, cfg: t.config, entrants: t.entrants, createdBy: t.created_by }));
+  S.tournaments = ts.map(t => ({ id: t.id, name: t.name, date: t.played_on, cfg: t.config, entrants: t.entrants ?? [], createdBy: t.created_by, status: t.status ?? 'running', kind: t.kind ?? null }));
   S.results = {};
   for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb };
 }
@@ -309,7 +309,7 @@ export function finishGame(g: Game, complete: boolean) {
   const payload: Record<string, unknown> = {
     id: g.id, type: g.type, cfg: g.cfg, source: g.tournament ? 'tournament' : 'training',
     tournament_id: g.tournament?.id ?? null, match_key: g.tournament?.matchKey ?? null, winner: win,
-    started_at: g.startedAt, ended_at: new Date().toISOString(), complete,
+    started_at: g.startedAt, ended_at: new Date().toISOString(), complete, in_stats: g.stats !== false,
     input_mode: allDarts ? 'darts' : noDarts ? 'visit' : null, device: S.who?.device ?? null,
     players: pids.map(p => ({ player_id: p, seat: g.pids.indexOf(p), won: p === win, summary: sums[p] })),
     visits: g.visits.map(v => ({
@@ -324,7 +324,7 @@ export function finishGame(g: Game, complete: boolean) {
     r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la: L[pa].legs, lb: L[pb].legs, board: null };
   }
   S.games.push({
-    id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete,
+    id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete, inStats: g.stats !== false,
     pl: Object.fromEntries(pids.map(p => [p, { summary: sums[p], won: p === win }])),
   });
   queue({ kind: 'rpc', fn: 'save_game', args: { p: payload } });
@@ -335,6 +335,21 @@ export function finishGame(g: Game, complete: boolean) {
 export function createTournament(t: Tournament) {
   S.tournaments.unshift(t);
   queue({ kind: 'upsert', table: 'tournaments', row: { id: t.id, name: t.name, played_on: t.date, config: t.cfg, entrants: t.entrants, created_by: S.who?.player ?? null } });
+}
+/** Für ein offenes Turnier an- oder abmelden (jeder für jeden, z. B. am Vereinstablet) */
+export function tourRegister(id: string, pid: string, on: boolean) {
+  const t = S.tournaments.find(x => x.id === id);
+  if (t) t.entrants = on ? (t.entrants.includes(pid) ? t.entrants : [...t.entrants, pid]) : t.entrants.filter(x => x !== pid);
+  queue({ kind: 'rpc', fn: 'tour_register', args: { p_tour: id, p_player: pid, p_on: on } });
+  emit();
+}
+/** Format setzen, optional neu auslosen (entrants = Setzliste) und starten. Online, weil andere gleichzeitig anmelden. */
+export async function tourConfigure(id: string, cfg: TourCfg, entrants: string[] | null, start: boolean) {
+  await online(sb.rpc('tour_configure', { p_tour: id, p_cfg: cfg, p_entrants: entrants, p_start: start }));
+  const t = S.tournaments.find(x => x.id === id);
+  if (t) { t.cfg = cfg; if (entrants) t.entrants = entrants; if (start) t.status = 'running'; }
+  if (entrants) S.results[id] = {};
+  emit();
 }
 export function deleteTournament(id: string) {
   S.tournaments = S.tournaments.filter(t => t.id !== id);

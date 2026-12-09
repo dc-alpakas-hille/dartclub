@@ -1,5 +1,5 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
-import type { AtcSummary, BobSummary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
+import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
 
 export type Source = 'train' | 'tour' | 'liga';
 export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string }
@@ -11,6 +11,7 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
   c121: { unit: 'Höchster Check bei 121', dec: 0, v: (s: CoSummary) => s.best || NaN },
   c170: { unit: 'Checkquote 170 in %', dec: 0, v: (s: CoSummary) => (s.att ? (s.checks / s.att) * 100 : NaN) },
+  c80: { unit: 'Aufnahmen pro Zahl bei Check80', dec: 2, v: (s: C80Summary) => (s.n ? s.visits / s.n : NaN) },
   hs: { unit: '3-Dart-Ø', dec: 1, v: (s: HsSummary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
 };
 
@@ -49,6 +50,16 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Beste Partie', fmt(Math.max(...l.map(x => x.y)), 2)),
     k('Partien', String(l.length)),
   ];
+  if (type === 'c80') {
+    const n = sumOf(l, 'n'), vis = sumOf(l, 'visits'), first = sumOf(l, 'first'), dd = sumOf(l, 'coD');
+    return [
+      k('Ø Aufnahmen pro Zahl', n ? fmt(vis / n, 2) : '–'),
+      k('Im ersten Versuch', n ? fmt((first / n) * 100, 0) + ' %' : '–'),
+      k('Doppelquote', dd ? fmt((n / dd) * 100, 0) + ' %' : '–'),
+      k('Zahlen gecheckt', String(n)),
+      k('Partien', String(l.length)),
+    ];
+  }
   if (type === 'c121' || type === 'c170') {
     const att = sumOf(l, 'att'), ch = sumOf(l, 'checks'), cd = sumOf(l, 'cDarts'), dd = sumOf(l, 'coD');
     const best = Math.max(...l.map(x => (x.s as CoSummary).best || 0));
