@@ -143,15 +143,17 @@ export function statistikView() {
   const liga = withLiga();
   let rank = html``;
   if (t === 'x01') {
-    const a30 = addDays(today(), -30), a60 = addDays(today(), -60);
+    // gleicher Zeitraum wie oben eingestellt; Vergleich mit dem gleich langen Zeitraum davor (bei "Alles" kein Vergleich)
+    const per = q.per, prevFrom = per ? addDays(today(), -2 * per) : null;
     const rows = act.filter(p => p.kind !== 'gast').map(p => {
-      const c = recs(p.id, 'x01', a30), pr = recs(p.id, 'x01', a60).filter(x => x.date < a30);
+      const c = recs(p.id, 'x01', from), pr = prevFrom ? recs(p.id, 'x01', prevFrom).filter(x => x.date < from) : [];
       return { p, a: avg3(c), d: avg3(c) - avg3(pr), n: c.length };
     }).filter(r => r.n).sort((a, b) => b.a - a.a);
-    rank = html`<section class="card" style="margin-top:14px"><h3 class="h3">Vereinsrangliste X01, letzte 30 Tage${liga ? ' (inkl. Liga)' : ''}</h3>
-      <table class="t stack"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Veränderung zum Vormonat</th><th class="r">Einheiten</th></tr></thead>
-      <tbody>${rows.map(r => html`<tr><td data-l="Spieler">${r.p.name}</td><td class="r" data-l="3-Dart-Ø">${fmt(r.a)}</td>
-        <td class="r ${r.d >= 0 ? 'up' : 'down'}" data-l="Veränderung">${Number.isFinite(r.d) ? (Math.abs(r.d) < 0.05 ? '±' : r.d > 0 ? '+' : '−') + fmt(Math.abs(r.d)) : '–'}</td><td class="r" data-l="Einheiten">${r.n}</td></tr>`)}</tbody></table></section>`;
+    const span = per ? `letzte ${per} Tage` : 'gesamter Zeitraum';
+    rank = html`<section class="card" style="margin-top:14px"><h3 class="h3">Vereinsrangliste X01, ${span}${liga ? ' (inkl. Liga)' : ''}</h3>
+      <table class="t stack"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th>${per ? html`<th class="r">Veränderung zu den ${per} Tagen davor</th>` : nothing}<th class="r">Einheiten</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr class=${r.p.id === q.p ? 'q' : ''}><td data-l="Spieler">${r.p.name}</td><td class="r" data-l="3-Dart-Ø">${fmt(r.a)}</td>
+        ${per ? html`<td class="r ${r.d >= 0 ? 'up' : 'down'}" data-l="Veränderung">${Number.isFinite(r.d) ? (Math.abs(r.d) < 0.05 ? '±' : r.d > 0 ? '+' : '−') + fmt(Math.abs(r.d)) : '–'}</td>` : nothing}<td class="r" data-l="Einheiten">${r.n}</td></tr>`)}</tbody></table></section>`;
   }
   const groups: [string, string][] = [['liga', 'Ligaspieler'], ['mitglied', 'Vereinsmitglieder'], ['gast', 'Gäste heute']];
   const cmp = () => {
