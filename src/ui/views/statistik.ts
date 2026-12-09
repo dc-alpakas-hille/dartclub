@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, kpis, regression, type Rec, type Source } from '../../domain/stats';
-import type { GameType } from '../../domain/types';
+import { METRIC, avg3, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
+import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, player } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, rerender } from '../core';
@@ -25,6 +25,65 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
 }
 
 const st = () => (U.st ??= { p: null as string | null, t: 'x01' as GameType, per: 90 });
+const vs = () => (U.vs ??= { on: false, src: 'all' as 'all' | Source, sort: 0, dir: -1 });
+
+// ------------------------------------------------------------------ Vereinsstatistik: alle Spieler nebeneinander
+interface VCol { l: string; v: (l: Rec[]) => number; f?: (n: number) => string; low?: boolean }
+const num = (s: string) => { const m = s.replace(/\./g, '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+/** X01 mit allen Einzelwerten, sonst die Kennzahlen des Spiels als Spalten */
+function vereinCols(t: GameType, sample: Rec[]): VCol[] {
+  if (t === 'x01') {
+    const X = (l: Rec[]) => l.map(r => r.s as X01Summary);
+    return [
+      { l: '3-Dart-Ø', v: avg3 },
+      { l: '9-Dart-Ø', v: l => { const d = sumOf(l, 'f9d'); return d ? (sumOf(l, 'f9p') / d) * 3 : NaN; } },
+      { l: 'Checkout-Quote', v: l => { const d = sumOf(l, 'coD'); return d ? (sumOf(l, 'coH') / d) * 100 : NaN; }, f: n => fmt(n, 0) + ' %' },
+      { l: 'Höchstes Checkout', v: l => Math.max(0, ...X(l).map(s => s.hi || 0)) || NaN, f: n => fmt(n, 0) },
+      { l: '180', v: l => sumOf(l, 'n180'), f: n => fmt(n, 0) },
+      { l: '140+', v: l => sumOf(l, 'n140'), f: n => fmt(n, 0) },
+      { l: '100+', v: l => sumOf(l, 'n100'), f: n => fmt(n, 0) },
+      { l: 'Bestes Leg', v: l => Math.min(Infinity, ...X(l).map(s => s.best || Infinity)), f: n => Number.isFinite(n) ? fmt(n, 0) + ' Darts' : '–', low: true },
+    ];
+  }
+  // Kennzahlen des Spiels (Beschriftung aus kpis), sortiert nach der ersten Zahl im Wert
+  return kpis(t, sample, fmt).map((k, i) => ({ l: k.label, v: l => num(kpis(t, l, fmt)[i]?.value ?? ''), f: undefined as any, txt: i } as VCol & { txt: number }));
+}
+
+function vereinView(t: GameType, from: string) {
+  const v = vs(), M = METRIC[t];
+  const src: [string, string][] = [['all', 'Alle'], ['train', 'Training'], ['tour', 'Turniere'], ...(t === 'x01' ? [['liga', 'Liga'] as [string, string]] : [])];
+  if (v.src === 'liga' && t !== 'x01') v.src = 'all';
+  const ps = active().filter(p => p.kind !== 'gast');
+  const rows = ps.map(p => {
+    let l = t === 'x01' && v.src === 'liga' ? recs(p.id, t, from, 'liga') : recs(p.id, t, from, v.src === 'all' ? undefined : 'train');
+    if (v.src === 'all' && t === 'x01' && !withLiga()) l = [...l, ...recs(p.id, t, from, 'liga')].sort((a, b) => a.date.localeCompare(b.date));
+    if (v.src === 'train' || v.src === 'tour') l = l.filter(r => r.source === v.src);
+    return { p, l };
+  }).filter(r => r.l.length);
+  const sample = rows[0]?.l ?? [];
+  const cols = vereinCols(t, sample);
+  const val = (r: { l: Rec[] }, i: number) => i < 0 ? r.l.length : cols[i].v(r.l);
+  const sc = Math.min(v.sort, cols.length - 1);
+  const lowFirst = sc >= 0 && (cols[sc].low || (t === 'c80' && sc === 0));
+  rows.sort((a, b) => {
+    const x = val(a, sc), y = val(b, sc), fx = Number.isFinite(x), fy = Number.isFinite(y);
+    if (fx !== fy) return fx ? -1 : 1;
+    return (lowFirst ? -v.dir : v.dir) * (y - x) * -1 || a.p.name.localeCompare(b.p.name);
+  });
+  const show = (r: { l: Rec[] }, i: number) => {
+    if (t !== 'x01') return kpis(t, r.l, fmt)[i]?.value ?? '–';
+    const n = cols[i].v(r.l);
+    return Number.isFinite(n) ? (cols[i].f ?? (x => fmt(x)))(n) : '–';
+  };
+  const th = (i: number, l: string) => html`<th class="r"><button class="th" @click=${() => { if (v.sort === i) v.dir = -v.dir; else { v.sort = i; v.dir = -1; } rerender(); }}>${l}${sc === i ? (v.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
+  return html`<div class="ctl"><div class="seg">${src.map(([k, l]) => html`<button class=${v.src === k ? 'on' : ''} @click=${() => { v.src = k as any; rerender(); }}>${l}</button>`)}</div></div>
+    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht. Spaltenkopf antippen zum Sortieren.</p>
+    ${rows.length ? html`<div class="card lgwrap"><table class="t lgt vt"><thead><tr><th class="r">#</th><th>Spieler</th>${th(-1, 'Einheiten')}${cols.map((c, i) => th(i, c.l))}</tr></thead>
+      <tbody>${rows.map((r, k) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${k + 1}</td><td><button class="lnk" @click=${() => { st().p = r.p.id; v.on = false; rerender(); }}>${r.p.name}</button></td>
+        <td class="r">${r.l.length}</td>${cols.map((_, i) => html`<td class="r">${show(r, i)}</td>`)}</tr>`)}</tbody></table></div>`
+      : html`<p class="card">Keine Einheiten im Zeitraum.</p>`}
+    ${rows.length ? html`<p class="mut small">Sortiert nach ${sc < 0 ? 'Einheiten' : cols[sc].l}. ${M.unit} ist die Hauptkennzahl für ${GN[t]}. Namen antippen für die Einzelstatistik.</p>` : nothing}`;
+}
 
 let ro: ResizeObserver | null = null;
 function drawChart() {
@@ -59,6 +118,14 @@ export function statistikView() {
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
   if (!q.p) return html`<p class="card">Noch keine Spieler.</p>`;
   const pp = player(q.p)!, t = q.t as GameType, from = q.per ? addDays(today(), -q.per) : '0000', M = METRIC[t];
+  const mode = html`<div class="seg">${([[false, 'Einzelner Spieler'], [true, 'Ganzer Verein']] as [boolean, string][]).map(([k, l]) =>
+    html`<button class=${vs().on === k ? 'on' : ''} @click=${() => { vs().on = k; rerender(); }}>${l}</button>`)}</div>`;
+  if (vs().on) {
+    const seg2 = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, lab]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${lab}</button>`)}</div>`;
+    return html`<div class="head"><h2>Vereinsstatistik</h2>${mode}</div>
+      <div class="ctl">${seg2<GameType>(t, Object.entries(GN) as [GameType, string][], x => { q.t = x; vs().sort = 0; })}${seg2<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [365, '1 Jahr'], [0, 'Alles']], x => { q.per = x; })}</div>
+      ${vereinView(t, from)}`;
+  }
   const l = recs(q.p, t, from), rg = regression(l);
   let trend = 'Noch zu wenige Einheiten für einen Trend';
   if (rg && l.length) {
@@ -85,7 +152,7 @@ export function statistikView() {
     const av = (x: Rec[]) => (x.length ? fmt(avg3(x)) : '–');
     return html`<p class="cmp"><span>Training <b>${av(tr)}</b></span><span>Liga <b>${av(lg)}</b></span><span class="mut">3-Dart-Ø im Zeitraum, Liga aus 3K (${lg.length} ${lg.length === 1 ? "Spiel" : "Spiele"})</span></p>`;
   };
-  return html`<div class="head"><h2>Statistik</h2>
+  return html`<div class="head"><h2>Statistik</h2>${mode}
       <select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
         ${groups.map(([k, lab]) => { const ps = act.filter(p => p.kind === k); return ps.length ? html`<optgroup label=${lab}>${ps.map(p => html`<option value=${p.id} ?selected=${p.id === q.p}>${p.name}</option>`)}</optgroup>` : nothing; })}
       </select></div>
