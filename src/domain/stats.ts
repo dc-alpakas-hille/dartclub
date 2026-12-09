@@ -20,7 +20,8 @@ export const sumOf = (l: Rec[], k: string) => l.reduce((a, x) => a + (((x.s as a
  * Checkout-Quote nur aus Spielen in der App: 3K liefert keine verlässliche Zahl der Darts aufs Doppel
  * (checkDarts fehlt oft oder ist kleiner als die Zahl der Checks), Ligaspiele bleiben deshalb außen vor.
  */
-export const coRate = (l: Rec[]) => { const a = l.filter(r => r.source !== 'liga'), d = sumOf(a, 'coD'); return d ? (sumOf(a, 'coH') / d) * 100 : NaN; };
+export const coParts = (l: Rec[]) => { const a = l.filter(r => r.source !== 'liga'); return { hit: sumOf(a, 'coH'), darts: sumOf(a, 'coD') }; };
+export const coRate = (l: Rec[]) => { const { hit, darts } = coParts(l); return darts ? (hit / darts) * 100 : NaN; };
 export const avg3 = (l: Rec[]) => { const d = sumOf(l, 'darts'); return d ? (sumOf(l, 'pts') / d) * 3 : NaN; };
 
 /** Lineare Regression über die Zeit (Tage) → Steigung pro Tag */
@@ -44,7 +45,7 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('3-Dart-Ø', fmt(avg3(l))),
       k('First 9 Ø', fmt((sumOf(l, 'f9p') / sumOf(l, 'f9d')) * 3)),
-      k('Checkout-Quote', Number.isFinite(cq) ? fmt(cq, 0) + ' %' : '–'),
+      k('Checkout-Quote', Number.isFinite(cq) ? `${fmt(cq, 0)} % (${coParts(l).hit}/${coParts(l).darts})` : '–'),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
       k('Höchstes Finish', String(Math.max(...l.map(x => (x.s as X01Summary).hi || 0)) || '–')),
       k('Bestes Leg', Number.isFinite(best) ? best + ' Darts' : '–'),

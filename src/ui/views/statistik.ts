@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
+import { METRIC, avg3, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, player } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
@@ -28,7 +28,7 @@ const st = () => (U.st ??= { p: null as string | null, t: 'x01' as GameType, per
 const vs = () => (U.vs ??= { on: false, src: 'all' as 'all' | Source, sort: 0, dir: -1 });
 
 // ------------------------------------------------------------------ Vereinsstatistik: alle Spieler nebeneinander
-interface VCol { l: string; v: (l: Rec[]) => number; f?: (n: number) => string; low?: boolean }
+interface VCol { l: string; v: (l: Rec[]) => number; f?: (n: number) => string; low?: boolean; sub?: (l: Rec[]) => string }
 const num = (s: string) => { const m = s.replace(/\./g, '').replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
 /** X01 mit allen Einzelwerten, sonst die Kennzahlen des Spiels als Spalten */
 function vereinCols(t: GameType, sample: Rec[]): VCol[] {
@@ -37,7 +37,7 @@ function vereinCols(t: GameType, sample: Rec[]): VCol[] {
     return [
       { l: '3-Dart-Ø', v: avg3 },
       { l: '9-Dart-Ø', v: l => { const d = sumOf(l, 'f9d'); return d ? (sumOf(l, 'f9p') / d) * 3 : NaN; } },
-      { l: 'Checkout-Quote', v: coRate, f: n => fmt(n, 0) + ' %' },
+      { l: 'Checkout-Quote', v: coRate, f: n => fmt(n, 0) + ' %', sub: l => { const c = coParts(l); return `${c.hit}/${c.darts}`; } },
       { l: 'Höchstes Checkout', v: l => Math.max(0, ...X(l).map(s => s.hi || 0)) || NaN, f: n => fmt(n, 0) },
       { l: '180', v: l => sumOf(l, 'n180'), f: n => fmt(n, 0) },
       { l: '140+', v: l => sumOf(l, 'n140'), f: n => fmt(n, 0) },
@@ -73,7 +73,7 @@ function vereinView(t: GameType, from: string) {
   const show = (r: { l: Rec[] }, i: number) => {
     if (t !== 'x01') return kpis(t, r.l, fmt)[i]?.value ?? '–';
     const n = cols[i].v(r.l);
-    return Number.isFinite(n) ? (cols[i].f ?? (x => fmt(x)))(n) : '–';
+    return Number.isFinite(n) ? html`${(cols[i].f ?? (x => fmt(x)))(n)}${cols[i].sub ? html` <span class="mut small">(${cols[i].sub!(r.l)})</span>` : nothing}` : '–';
   };
   const th = (i: number, l: string) => html`<th class="r"><button class="th" @click=${() => { if (v.sort === i) v.dir = -v.dir; else { v.sort = i; v.dir = -1; } rerender(); }}>${l}${sc === i ? (v.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
   return html`<div class="ctl"><div class="seg">${src.map(([k, l]) => html`<button class=${v.src === k ? 'on' : ''} @click=${() => { v.src = k as any; rerender(); }}>${l}</button>`)}</div></div>

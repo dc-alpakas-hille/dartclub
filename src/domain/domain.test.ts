@@ -197,3 +197,14 @@ describe('X01 Leg-Average', () => {
     expect(x01LegAvgs(g).a.map(x => Math.round(x * 10) / 10)).toEqual([50.5, 101]);
   });
 });
+
+describe('Doppelversuche bei Summeneingabe', () => {
+  it('fragt nach, wenn man in der Aufnahme in den Doppelbereich kam', () => {
+    const g: Game = { id: 'g', type: 'x01', cfg: { start: 81, legs: 1, dout: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    expect(x01CheckTotal(g, 45)).toMatchObject({ kind: 'normal', askDouble: true });   // 81 → 36
+    expect(x01CheckTotal(g, 20)).toMatchObject({ kind: 'normal', askDouble: false });  // 81 → 61
+    const h: Game = { ...g, cfg: { start: 301, legs: 1, dout: true } };
+    expect(x01CheckTotal(h, 260)).toMatchObject({ kind: 'invalid' });
+    expect(x01CheckTotal(h, 140)).toMatchObject({ askDouble: false });                 // 301 nicht checkbar
+  });
+});

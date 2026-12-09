@@ -71,7 +71,10 @@ export function x01CheckTotal(g: Game, score: number): X01Check {
   if (nr === 0 && (!c.dout || checkoutRoute(r)))
     return { kind: 'finish', minDarts: c.dout ? checkoutRoute(r)!.length : score > 120 ? 3 : score > 60 ? 2 : 1, askDouble: c.dout };
   const bust = nr < 0 || (c.dout && (nr === 1 || nr === 0));
-  return { kind: bust ? 'bust' : 'normal', askDouble: c.dout && onDouble(r) };
+  // Doppelversuche sind möglich, wenn der Rest zu Beginn checkbar war und man im Lauf der Aufnahme
+  // in den Doppelbereich kam (z. B. 81: T15, dann D18 verfehlt). Nur dann wird nachgefragt.
+  const reach = onDouble(r) || (!!checkoutRoute(r) && (bust || nr <= 50));
+  return { kind: bust ? 'bust' : 'normal', askDouble: c.dout && reach };
 }
 
 /** Aufnahme aus Summe. dartsUsed/doubleDarts stammen aus den Rückfragen. */
