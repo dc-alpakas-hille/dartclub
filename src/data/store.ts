@@ -351,6 +351,12 @@ export async function tourConfigure(id: string, cfg: TourCfg, entrants: string[]
   if (entrants) S.results[id] = {};
   emit();
 }
+/** Admin: ein App-Spiel endgültig löschen (verschwindet aus allen Statistiken) */
+export async function deleteGame(id: string) {
+  await online(sb.rpc('delete_game', { p_id: id }));
+  S.games = S.games.filter(g => g.id !== id);   // Turnierergebnisse kommen per Realtime neu
+  emit();
+}
 export function deleteTournament(id: string) {
   S.tournaments = S.tournaments.filter(t => t.id !== id);
   queue({ kind: 'update', table: 'tournaments', match: { id }, values: { deleted: true } });

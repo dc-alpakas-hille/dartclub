@@ -158,6 +158,12 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     return ok('ok');
   },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
+  delete_game: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    DB.tournament_results = DB.tournament_results.filter(r => r.game_id !== a.p_id);
+    DB.games = DB.games.filter(g => g.id !== a.p_id); DB.game_players = DB.game_players.filter(g => g.game_id !== a.p_id); DB.visits = DB.visits.filter(v => v.game_id !== a.p_id);
+    return ok(null);
+  },
   tour_register: a => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);

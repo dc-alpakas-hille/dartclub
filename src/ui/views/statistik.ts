@@ -1,9 +1,9 @@
 import { html, nothing } from 'lit-html';
 import { METRIC, avg3, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
-import { S, active, player } from '../../data/store';
+import { S, active, deleteGame, isAdmin, player } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
-import { U, rerender } from '../core';
+import { U, confirm, rerender, toast } from '../core';
 import { GN } from './training';
 
 const LIGA_KEY = 'dartclub.liga';
@@ -15,7 +15,7 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   if (only !== 'liga') for (const g of S.games) {
     if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats) continue;
     const s = g.pl[pid].summary;
-    out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s) });
+    out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s), gameId: g.id });
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
@@ -113,6 +113,13 @@ export function afterStatRender() {
   ro?.disconnect(); ro = new ResizeObserver(drawChart); ro.observe(s); drawChart();
 }
 
+async function delGame(id: string, date: string) {
+  const g = S.games.find(x => x.id === id);
+  const who = g ? Object.keys(g.pl).map(p => player(p)?.name ?? '?').join(', ') : '';
+  if (!await confirm('Spiel löschen?', `${GN[g?.type ?? 'x01']} vom ${dShort(date)}${who ? ' mit ' + who : ''}. Das Spiel verschwindet für alle Beteiligten aus der Statistik${g?.tournamentId ? ' und das Turnierergebnis wird zurückgesetzt' : ''}. Das lässt sich nicht rückgängig machen.`, 'Endgültig löschen', true)) return;
+  try { await deleteGame(id); toast('Spiel gelöscht'); rerender(); } catch (e) { toast((e as Error).message); }
+}
+
 export function statistikView() {
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
@@ -165,7 +172,10 @@ export function statistikView() {
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(k => html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
-      <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th></tr></thead>
-      <tbody>${l.slice(-8).reverse().map(x => html`<tr><td>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td></tr>`)}</tbody></table></section>
+      <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
+      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
+        ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${() => delGame(x.gameId!, x.date)}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
+      ${l.length > 8 ? html`<button class="lnk" @click=${() => { U.stAll = !U.stAll; rerender(); }}>${U.stAll ? 'Nur die letzten 8 zeigen' : `Alle ${l.length} Einheiten zeigen`}</button>` : nothing}
+      ${isAdmin() ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>
     ${rank}`;
 }

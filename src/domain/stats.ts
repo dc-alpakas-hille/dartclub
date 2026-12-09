@@ -2,7 +2,7 @@
 import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
 
 export type Source = 'train' | 'tour' | 'liga';
-export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string }
+export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
@@ -45,7 +45,7 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('3-Dart-Ø', fmt(avg3(l))),
       k('First 9 Ø', fmt((sumOf(l, 'f9p') / sumOf(l, 'f9d')) * 3)),
-      k('Checkout-Quote', Number.isFinite(cq) ? `${fmt(cq, 0)} % (${coParts(l).hit}/${coParts(l).darts})` : '–'),
+      k(Number.isFinite(cq) ? `Checkout-Quote (${coParts(l).hit}/${coParts(l).darts})` : 'Checkout-Quote', Number.isFinite(cq) ? fmt(cq, 0) + ' %' : '–'),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
       k('Höchstes Finish', String(Math.max(...l.map(x => (x.s as X01Summary).hi || 0)) || '–')),
       k('Bestes Leg', Number.isFinite(best) ? best + ' Darts' : '–'),
