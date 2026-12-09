@@ -208,3 +208,17 @@ describe('Doppelversuche bei Summeneingabe', () => {
     expect(x01CheckTotal(h, 140)).toMatchObject({ askDouble: false });                 // 301 nicht checkbar
   });
 });
+
+describe('K.-o. nach Gruppen', () => {
+  it('kreuzt 1. gegen 4. und 2. gegen 3. der anderen Gruppe', () => {
+    const ids = ['a1', 'b1', 'b2', 'a2', 'a3', 'b3', 'b4', 'a4'];   // Schlangenverteilung → A: a1 a2 a3 a4, B: b1 b2 b3 b4
+    const t = { id: 't', name: 'T', date: '2026-12-09', entrants: ids, cfg: { fmt: 'grp', groups: 2, adv: 4, bo: { grp: 1, r: 1, qf: 1, sf: 1, f: 1 }, start: 501, dout: true, boards: 1, seed: 'avg' } } as any;
+    // Gruppenspiele: wer in der Liste weiter vorn steht, gewinnt
+    const rank = (p: string) => +p.slice(1);
+    const pre = derive(t, new Map());
+    const res = new Map(pre.matches.filter(m => m.stage === 'g').map(m => [m.key, { key: m.key, la: rank(m.a!) < rank(m.b!) ? 1 : 0, lb: rank(m.a!) < rank(m.b!) ? 0 : 1, board: null, pa: m.a, pb: m.b } as any]));
+    const v = derive(t, res);
+    const qf = v.matches.filter(m => m.stage === 'k' && m.r === 0).map(m => [m.a, m.b].sort().join('-'));
+    expect(qf.sort()).toEqual(['a1-b4', 'a2-b3', 'a3-b2', 'a4-b1']);
+  });
+});

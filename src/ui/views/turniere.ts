@@ -43,7 +43,7 @@ function cfgControls(o: any, n: number) {
   const bs = (k: string, l: string) => html`<div class="borow"><span>${l}</span><div class="seg sel">${BO.map(b => html`<button class=${o.bo[k] === b ? 'on' : ''} @click=${() => { o.bo[k] = b; o.touched = true; rerender(); }}>Bo${b}</button>`)}</div></div>`;
   const rows = o.fmt === 'liga' ? bs('grp', 'Alle Spiele') : html`${o.fmt === 'grp' ? bs('grp', 'Gruppenphase') : nothing}${bs('r', 'Vorrunden')}${bs('qf', 'Viertelfinale')}${bs('sf', 'Halbfinale')}${bs('f', 'Finale')}`;
   return html`<div><label>Format</label>${sg('fmt', Object.entries(FMT))}${n >= 2 ? html`<p class="mut small">${planInfo(o, n)}</p>` : nothing}</div>
-      ${o.fmt === 'grp' ? html`<div><label>Gruppen</label>${sg('groups', [[2, '2'], [4, '4']])}</div><div><label>Weiter pro Gruppe</label>${sg('adv', [[1, '1'], [2, '2']])}</div>` : nothing}
+      ${o.fmt === 'grp' ? html`<div><label>Gruppen</label>${sg('groups', [[2, '2'], [4, '4']])}</div><div><label>Weiter pro Gruppe</label>${sg('adv', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}<p class="mut small">Über Kreuz: der Gruppenerste spielt gegen den Letzten der Weitergekommenen aus der anderen Gruppe (1. gegen 2., bei vier Weiterkommenden 1. gegen 4. und 2. gegen 3.). Spieler aus derselben Gruppe treffen sich frühestens im Halbfinale bzw. Finale.</p></div>` : nothing}
       <div><label>Spielmodus</label>${sg('start', [[301, '301'], [501, '501'], [701, '701']])}</div><div>${sg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>
       <div><label>Legs je Runde (Best of)</label>${rows}
         <p class="mut small">${o.touched ? html`Individuell eingestellt. <button class="lnk" @click=${() => { o.touched = false; rerender(); }}>Vorschlag wiederherstellen</button>`
@@ -55,7 +55,8 @@ function cfgControls(o: any, n: number) {
         ${o.stats === false ? html`<p class="mut small">Die Spiele werden gezählt und im Turnier ausgewertet, fließen aber nicht in die persönliche Statistik ein.</p>` : nothing}</div>`}`;
 }
 const cfgOf = (o: any): TourCfg => ({ fmt: o.fmt, groups: o.groups, adv: o.adv, bo: { ...o.bo }, start: o.start, dout: o.dout, boards: o.boards, seed: o.seed, stats: o.stats !== false && !o.pairs, ...(o.pairs ? { pairs: { ...o.pairs } } : {}) });
-const cfgProblem = (c: TourCfg, n: number) => n < 2 ? 'Mindestens 2 Teilnehmer' : c.fmt === 'grp' && n < c.groups * 2 ? `Für ${c.groups} Gruppen braucht es mindestens ${c.groups * 2} Teilnehmer` : null;
+const cfgProblem = (c: TourCfg, n: number) => n < 2 ? 'Mindestens 2 Teilnehmer' : c.fmt === 'grp' && n < c.groups * 2 ? `Für ${c.groups} Gruppen braucht es mindestens ${c.groups * 2} Teilnehmer`
+  : c.fmt === 'grp' && Math.floor(n / c.groups) < c.adv ? `Bei ${n} Teilnehmern in ${c.groups} Gruppen können nicht ${c.adv} pro Gruppe weiterkommen` : null;
 
 function newView() {
   const o = nt(), n = o.dbl ? Math.floor(o.players.length / 2) : o.players.length;
