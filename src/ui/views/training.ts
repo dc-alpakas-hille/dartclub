@@ -350,9 +350,15 @@ function legTable(g: Game) {
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
   const sum = summarize(g);
-  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', 'First 9', 'Checkout', '100+/140+/180', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Aufnahmen', 'Ø Aufn./Zahl', 'Im 1. Versuch'] };
-  const cells = (s: any) => {
-    if (g.type === 'x01') { const x = s as X01Summary; return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', `${x.n100} / ${x.n140} / ${x.n180}`, x.best ? x.best + ' Darts' : '–']; }
+  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Aufnahmen', 'Ø Aufn./Zahl', 'Im 1. Versuch'] };
+  const cells = (s: any, pid: string) => {
+    if (g.type === 'x01') {
+      const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish).map(v => v.restBefore ?? v.score);
+      const n80 = vs.filter(v => !v.bust && v.score >= 80 && v.score < 100).length;
+      return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), String(x.n180), String(x.n140), String(x.n100), String(n80),
+        x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', fins.length ? fmt(fins.reduce((a, b) => a + b, 0) / fins.length, 1) : '–',
+        fins.length ? String(Math.max(...fins)) : '–', x.best ? x.best + ' Darts' : '–'];
+    }
     if (g.type === 'cri') return [fmt(s.marks / s.rounds, 2), String(s.marks), String(s.rounds)];
     if (g.type === 'atc') return [fmt((s.hits / s.darts) * 100, 0) + ' %', String(s.darts), s.fin ? 'ja' : 'nein'];
     if (g.type === 'c121') return [s.best ? String(s.best) : '–', `${s.checks} / ${s.att}`, s.checks ? fmt(s.cDarts / s.checks, 1) : '–', String(s.top)];
@@ -362,14 +368,14 @@ function resultView() {
     return [String(s.score), String(s.hits), fmt((s.hits / s.darts) * 100, 0) + ' %'];
   };
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : 'in der Statistik gespeichert'}</span></div>
-    <div class="card"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
-    <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p]).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
+    <div class="card" style="overflow-x:auto"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
+    <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p], p).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
     ${g.type === 'x01' ? legTable(g) : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, [...g.pids.slice(1), g.pids[0]], undefined, g.stats !== false)}>Nochmal</button>`}
       <button @click=${() => { U.result = null; rerender(); }}>Anderes Spiel</button>
-      <button @click=${() => { U.result = null; U.st = { per: 90, ...(U.st ?? {}), t: g.type, p: g.pids.includes(S.who?.player ?? '') ? S.who!.player : g.pids[0] }; location.hash = 'statistik'; }}>Zur Statistik</button></div>
+      ${g.stats === false ? nothing : html`<button @click=${() => { U.result = null; U.st = { per: 90, ...(U.st ?? {}), t: g.type, p: g.pids.includes(S.who?.player ?? '') ? S.who!.player : g.pids[0] }; location.hash = 'statistik'; }}>Zur Statistik</button>`}</div>
 `;
 }
 
