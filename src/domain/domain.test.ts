@@ -222,3 +222,25 @@ describe('K.-o. nach Gruppen', () => {
     expect(qf.sort()).toEqual(['a1-b4', 'a2-b3', 'a3-b2', 'a4-b1']);
   });
 });
+
+describe('Gruppen mit Nachrückern', () => {
+  it('12 Spieler, 3 Gruppen, 2 weiter → Viertelfinale mit den 2 besten Dritten, keine Gruppenduelle in Runde 1', () => {
+    const ids = Array.from({ length: 12 }, (_, i) => 'p' + (i + 1));   // p1 stärkster
+    const t = { id: 't', name: 'T', date: '2026-12-09', entrants: ids, cfg: { fmt: 'grp', groups: 3, adv: 2, bo: { grp: 3, r: 3, qf: 3, sf: 3, f: 3 }, start: 501, dout: true, boards: 1, seed: 'avg' } } as any;
+    const rank = (p: string) => +p.slice(1);
+    const pre = derive(t, new Map());
+    expect(pre.koSize).toBe(8);
+    // Stärkerer gewinnt 2:0, gegen den Gruppenletzten 2:1 (damit sich die Dritten unterscheiden)
+    const res = new Map(pre.matches.filter(m => m.stage === 'g').map(m => {
+      const aw = rank(m.a!) < rank(m.b!);
+      return [m.key, { key: m.key, la: aw ? 2 : 0, lb: aw ? 0 : 2, board: null, pa: m.a, pb: m.b } as any];
+    }));
+    const v = derive(t, res);
+    const qf = v.matches.filter(m => m.stage === 'k' && m.r === 0);
+    expect(qf).toHaveLength(4);
+    expect(qf.every(m => m.a && m.b && !m.bye)).toBe(true);
+    expect(v.lucky).toHaveLength(2);
+    const gi = new Map(v.groups!.flatMap((G, i) => G.map(p => [p, i] as [string, number])));
+    expect(qf.every(m => gi.get(m.a!) !== gi.get(m.b!))).toBe(true);
+  });
+});

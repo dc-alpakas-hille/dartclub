@@ -44,7 +44,7 @@ function cfgControls(o: any, n: number) {
   const bs = (k: string, l: string) => html`<div class="borow"><span>${l}</span><div class="seg sel">${BO.map(b => html`<button class=${o.bo[k] === b ? 'on' : ''} @click=${() => { o.bo[k] = b; o.touched = true; rerender(); }}>Bo${b}</button>`)}</div></div>`;
   const rows = o.fmt === 'liga' ? bs('grp', 'Alle Spiele') : html`${o.fmt === 'grp' ? bs('grp', 'Gruppenphase') : nothing}${bs('r', 'Vorrunden')}${bs('qf', 'Viertelfinale')}${bs('sf', 'Halbfinale')}${bs('f', 'Finale')}`;
   return html`<div><label>Format</label>${sg('fmt', Object.entries(FMT))}${n >= 2 ? html`<p class="mut small">${planInfo(o, n)}</p>` : nothing}</div>
-      ${o.fmt === 'grp' ? html`<div><label>Gruppen</label>${sg('groups', [[2, '2'], [4, '4']])}</div><div><label>Weiter pro Gruppe</label>${sg('adv', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}<p class="mut small">Über Kreuz: der Gruppenerste spielt gegen den Letzten der Weitergekommenen aus der anderen Gruppe (1. gegen 2., bei vier Weiterkommenden 1. gegen 4. und 2. gegen 3.). Spieler aus derselben Gruppe treffen sich frühestens im Halbfinale bzw. Finale.</p></div>` : nothing}
+      ${o.fmt === 'grp' ? html`<div><label>Gruppen</label>${sg('groups', [[2, '2'], [3, '3'], [4, '4'], [6, '6'], [8, '8']])}</div><div><label>Weiter pro Gruppe</label>${sg('adv', [[1, '1'], [2, '2'], [3, '3'], [4, '4']])}<p class="mut small">Über Kreuz: der Gruppenerste spielt gegen den Letzten der Weitergekommenen aus der anderen Gruppe (1. gegen 2., bei vier Weiterkommenden 1. gegen 4. und 2. gegen 3.). Spieler aus derselben Gruppe treffen sich möglichst nicht gleich in der ersten K.-o.-Runde. Ergibt das kein volles Achtel-, Viertel- oder Halbfinale, rücken die besten Nächstplatzierten nach (z. B. die beiden besten Gruppendritten, verglichen nach Siegquote und Leg-Differenz je Spiel).</p></div>` : nothing}
       <div><label>Spielmodus</label>${sg('start', [[301, '301'], [501, '501'], [701, '701']])}</div><div>${sg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>
       <div><label>Legs je Runde (Best of)</label>${rows}
         <p class="mut small">${o.touched ? html`Individuell eingestellt. <button class="lnk" @click=${() => { o.touched = false; rerender(); }}>Vorschlag wiederherstellen</button>`
@@ -158,7 +158,7 @@ async function enterResult(t: Tournament, m: TMatch) {
 function detailView(t: Tournament) {
   if (t.status === 'open') return openView(t);
   const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {}))), ready = readyMatches(v), fb = freeBoard(v, t.cfg.boards);
-  const stn = (m: TMatch) => m.stage === 'g' ? (t.cfg.fmt === 'liga' ? 'Liga' : 'Gruppe ' + 'ABCD'[m.g!]) : roundName(m.size!);
+  const stn = (m: TMatch) => m.stage === 'g' ? (t.cfg.fmt === 'liga' ? 'Liga' : 'Gruppe ' + 'ABCDEFGH'[m.g!]) : roundName(m.size!);
   const play = (m: TMatch) => {
     if (S.cur) return toast('Auf diesem Gerät läuft schon ein Spiel');
     if (!m.board && fb) callBoard(t.id, m.key, fb, m.a!, m.b!);
@@ -186,10 +186,11 @@ function detailView(t: Tournament) {
     ${v.done ? html`<div class="champ card"><span>Turniersieger</span><div class="num">${en(t, v.champ)}</div></div>` : nothing}
     ${ready.length ? html`<section class="card ts"><h3>An den Boards</h3>${called.length ? called.map(row) : html`<p class="mut small">Noch kein Spiel aufgerufen. „Aufrufen“ teilt das nächste freie Board zu.</p>`}
       <h3 style="margin-top:16px">Spielbereit (${wait.length})</h3>${wait.length ? wait.map(row) : html`<p class="mut small">Alle bereiten Spiele sind aufgerufen.</p>`}</section>` : nothing}
-    ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCD'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
+    ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCDEFGH'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
-      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : ''}><td>${i + 1}. ${en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
-      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}` : '–'}</b></div>`)}</details></section>`)}</div>` : nothing}
+      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
+      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}` : '–'}</b></div>`)}</details></section>`)}</div>
+      ${v.lucky?.length ? html`<p class="mut small">Hervorgehoben: weiter in die K.-o.-Runde. ↗ = rückt als bester Nächstplatzierter nach, damit das ${v.koSize === 16 ? 'Achtelfinale' : v.koSize === 8 ? 'Viertelfinale' : 'Halbfinale'} voll wird${v.matches.some(m => m.stage === 'g' && !m.win) ? ' (Stand jetzt, noch nicht alle Gruppenspiele gespielt)' : ''}.</p>` : nothing}` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {
       const ms = ko.filter(m => m.r === r).sort((a, b) => a.i - b.i);
       return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''}">

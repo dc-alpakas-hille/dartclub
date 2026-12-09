@@ -26,7 +26,8 @@ export interface TMatch {
   win: string | null; bye?: boolean; board: number | null; bo: number;
 }
 export interface TableRow { p: string; sp: number; w: number; lf: number; la: number }
-export interface TourView { groups: string[][] | null; matches: TMatch[]; done: boolean; champ: string | null }
+/** lucky = über die Bestenliste der Nächstplatzierten nachgerückt (z. B. beste Gruppendritte) – vor Ende der Gruppenphase vorläufig */
+export interface TourView { groups: string[][] | null; matches: TMatch[]; done: boolean; champ: string | null; lucky?: string[]; koSize?: number }
 
 export const roundName = (n: number) => n === 2 ? 'Finale' : n === 4 ? 'Halbfinale' : n === 8 ? 'Viertelfinale' : n === 16 ? 'Achtelfinale' : 'Runde der ' + n;
 export const boForSize = (c: TourCfg, n: number) => n === 2 ? c.bo.f : n === 4 ? c.bo.sf : n === 8 ? c.bo.qf : c.bo.r;
@@ -37,7 +38,7 @@ export const suggestBo = (n: number) => { const x = n <= 8 ? 5 : 3; return { grp
  * unter 8 jeder gegen jeden, ab 8 Gruppen (je bis 6 Spieler) mit K.-o.-Runde der besten zwei.
  */
 export function autoCfg(n: number, base: TourCfg): TourCfg {
-  const grp = n >= 8, groups = n <= 12 ? 2 : 4;
+  const grp = n >= 8, groups = n <= 12 ? 2 : n <= 17 ? 3 : 4;
   return { ...base, fmt: grp ? 'grp' : 'liga', groups, adv: 2, bo: suggestBo(n), auto: true };
 }
 
@@ -47,7 +48,8 @@ export function planInfo(c: TourCfg, n: number): string {
   if (c.fmt === 'liga') return `${n - 1} Spiele für jeden`;
   if (c.fmt === 'ko') return `K.-o.-System, ${Math.ceil(Math.log2(n))} Runden`;
   const sizes = groupsOf(c, Array.from({ length: n }, (_, i) => String(i))).map(g => g.length), lo = Math.min(...sizes) - 1, hi = Math.max(...sizes) - 1;
-  return `${c.groups} Gruppen, ${lo === hi ? lo : `${lo} bis ${hi}`} Gruppenspiele für jeden, dann K.-o.-Runde mit ${c.groups * c.adv}`;
+  const size = koSizeFor(c.groups, c.adv), extra = size - c.groups * c.adv;
+  return `${c.groups} Gruppen, ${lo === hi ? lo : `${lo} bis ${hi}`} Gruppenspiele für jeden, dann ${roundName(size)} mit ${size}${extra > 0 ? ` (je ${c.adv} pro Gruppe + die ${extra} besten ${c.adv + 1}.)` : ''}`;
 }
 
 export function seedOrder(n: number): number[] {
@@ -74,6 +76,46 @@ export function table(matches: TMatch[], group: string[], gi: number): TableRow[
   return rows.sort((x, y) => y.w - x.w || (y.lf - y.la) - (x.lf - x.la) || y.lf - x.lf);
 }
 
+/** K.-o.-Feld nach Gruppen: immer eine Zweierpotenz (4, 8, 16 …), aufgefüllt mit den besten Nächstplatzierten */
+export const koSizeFor = (groups: number, adv: number) => 2 ** Math.ceil(Math.log2(Math.max(2, groups * adv)));
+
+/** Vergleich über Gruppen hinweg (verschieden große Gruppen): Siegquote, dann Leg-Differenz und Legs je Spiel */
+function quality(r: TableRow) {
+  const sp = r.sp || 1;
+  return [r.w / sp, (r.lf - r.la) / sp, r.lf / sp];
+}
+const better = (a: TableRow, b: TableRow) => { const x = quality(a), y = quality(b); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; };
+
+/**
+ * Wer kommt weiter? Je Gruppe die ersten adv, dazu so viele Nächstplatzierte (beste Dritte, dann Vierte …),
+ * bis das K.-o.-Feld voll ist. Reihenfolge = Setzliste: alle Ersten (bester zuerst), dann alle Zweiten usw.
+ */
+export function qualifiers(c: TourCfg, tables: TableRow[][]): { ko: string[]; lucky: string[]; size: number } {
+  const size = koSizeFor(tables.length, c.adv), ko: string[] = [], lucky: string[] = [];
+  for (let k = 0; ko.length < size; k++) {
+    const tier = tables.map(T => T[k]).filter(Boolean).sort(better);
+    if (!tier.length) break;
+    const take = k < c.adv ? tier : tier.slice(0, size - ko.length);
+    for (const r of take) { ko.push(r.p); if (k >= c.adv) lucky.push(r.p); }
+  }
+  return { ko, lucky, size };
+}
+
+/** Erste K.-o.-Runde: Spieler aus derselben Gruppe möglichst nicht gleich gegeneinander (Tausch der Gesetzten weiter unten) */
+function avoidSameGroup(slots: (string | null)[], grp: Map<string, number>) {
+  const clash = (i: number) => { const a = slots[2 * i], b = slots[2 * i + 1]; return !!a && !!b && grp.get(a) === grp.get(b); };
+  const pairs = slots.length / 2;
+  for (let i = 0; i < pairs; i++) {
+    if (!clash(i)) continue;
+    for (let d = 1; d < pairs; d++) {
+      const j = (i + d) % pairs;
+      [slots[2 * i + 1], slots[2 * j + 1]] = [slots[2 * j + 1], slots[2 * i + 1]];
+      if (!clash(i) && !clash(j)) break;
+      [slots[2 * i + 1], slots[2 * j + 1]] = [slots[2 * j + 1], slots[2 * i + 1]];
+    }
+  }
+}
+
 export function derive(t: Tournament, results: Map<string, TourResult>): TourView {
   const c = t.cfg, matches: TMatch[] = [];
   const res = (key: string, a: string | null, b: string | null): Pick<TMatch, 'la' | 'lb' | 'win' | 'board'> => {
@@ -87,7 +129,8 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
   };
 
   let groups: string[][] | null = null;
-  let koEntrants: string[] | null = null;
+  let koEntrants: string[] | null = null, lucky: string[] | undefined, koSize: number | undefined;
+  const grpOf = new Map<string, number>();
   if (c.fmt === 'ko') koEntrants = t.entrants;
   else {
     groups = groupsOf(c, t.entrants);
@@ -104,9 +147,11 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
       }
     });
     const allDone = matches.length > 0 && matches.every(m => m.win);
-    if (allDone && c.fmt === 'grp') {
-      koEntrants = [];
-      for (let k = 0; k < c.adv; k++) groups.forEach((G, gi) => { const row = table(matches, G, gi)[k]; if (row) koEntrants!.push(row.p); });
+    if (c.fmt === 'grp') {
+      groups.forEach((G, gi) => G.forEach(p => grpOf.set(p, gi)));
+      const q = qualifiers(c, groups.map((G, gi) => table(matches, G, gi)));
+      lucky = q.lucky; koSize = q.size;           // vor Ende der Gruppenphase: Zwischenstand
+      if (allDone) koEntrants = q.ko;
     }
     if (allDone && c.fmt === 'liga') return { groups, matches, done: true, champ: table(matches, groups[0], 0)[0].p };
   }
@@ -114,13 +159,15 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
   let champ: string | null = null;
   if (koEntrants) {
     const size = 2 ** Math.ceil(Math.log2(Math.max(2, koEntrants.length))), ord = seedOrder(size), rounds = Math.log2(size);
+    const slots = ord.map(s => koEntrants![s - 1] ?? null);
+    if (grpOf.size) avoidSameGroup(slots, grpOf);
     let prev: TMatch[] = [];
     for (let r = 0; r < rounds; r++) {
       const cnt = size / 2 ** (r + 1), cur: TMatch[] = [], msize = size / 2 ** r, bo = boForSize(c, msize);
       for (let i = 0; i < cnt; i++) {
         const key = `k${r}-${i}`;
         let a: string | null, b: string | null;
-        if (r === 0) { a = koEntrants[ord[2 * i] - 1] ?? null; b = koEntrants[ord[2 * i + 1] - 1] ?? null; }
+        if (r === 0) { a = slots[2 * i]; b = slots[2 * i + 1]; }
         else { a = prev[2 * i].win; b = prev[2 * i + 1].win; }
         const m: TMatch = { key, stage: 'k', r, i, size: msize, a, b, bo, la: null, lb: null, win: null, board: null };
         if (r === 0 && (!a || !b)) { m.win = a || b; m.bye = true; }
@@ -134,7 +181,7 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
   }
   // Boardzuteilung aus den Ergebnissen übernehmen
   for (const m of matches) { const r = results.get(m.key); if (r && !m.win && r.board) m.board = r.board; }
-  return { groups, matches, done: !!champ, champ };
+  return { groups, matches, done: !!champ, champ, lucky, koSize };
 }
 
 export const readyMatches = (v: TourView) => v.matches.filter(m => !m.win && m.a && m.b);

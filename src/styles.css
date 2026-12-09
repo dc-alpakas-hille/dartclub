@@ -241,3 +241,4 @@ p.ok{color:var(--g)}
 .liveview .pc .last span{font-size:22px}
 .liveview .sb{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .lrow .legs{min-width:52px}
+.lucky td:first-child::after{content:" ↗";color:var(--a);font-weight:700}
