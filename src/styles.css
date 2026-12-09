@@ -225,3 +225,19 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .mteams{margin-bottom:14px}.mteams summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:6px}
 .mteams .prow{align-items:center}.tform{margin-top:12px;border:2px solid var(--ab)}
 p.ok{color:var(--g)}
+
+/* Live */
+.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--r);margin-right:4px;vertical-align:1px;animation:lp 1.4s infinite}
+@keyframes lp{0%,100%{opacity:1}50%{opacity:.3}}
+.tabs a .lcount{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:9px;background:var(--r);color:#fff;font-size:11px}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.lcard{display:block;text-align:left;width:100%;cursor:pointer}
+.lrows{margin:8px 0 6px}.lrow{display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.lrow .n{flex:1;font-weight:600}.lrow .legs{font-size:13px;color:var(--mut);min-width:24px;text-align:right}
+.lrow .rest{font:800 30px/1 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;min-width:64px;text-align:right;font-variant-numeric:tabular-nums}
+.lrow.cur .n::before{content:"▶ ";color:var(--ab)}.lrow.cur .rest{color:var(--a)}
+.livebadge{display:inline-flex;align-items:center;margin-top:6px;min-height:30px;padding:2px 10px;font-size:13px;font-weight:600;border-color:var(--r);color:var(--r);background:var(--rs)}
+.liveview .pc .big{font-size:clamp(64px,12vw,140px)}
+.liveview .pc .last span{font-size:22px}
+.liveview .sb{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.lrow .legs{min-width:52px}

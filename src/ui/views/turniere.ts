@@ -10,6 +10,7 @@ import {
 import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util';
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
+import { liveLine, openLive } from './live';
 import { startGame } from './training';
 
 const FMT: Record<TourCfg['fmt'], string> = { ko: 'K.-o.-System', grp: 'Gruppen + K.-o.', liga: 'Jeder gegen jeden' };
@@ -164,9 +165,10 @@ function detailView(t: Tournament) {
     startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key }, t.cfg.stats !== false && !t.cfg.pairs, enames(t, [m.a!, m.b!]));
     location.hash = 'training';
   };
-  const row = (m: TMatch) => html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${en(t, m.a)}</b> gegen <b>${en(t, m.b)}</b></div>
+  const row = (m: TMatch) => { const lv = S.live.find(l => l.tournamentId === t.id && l.matchKey === m.key); return html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${en(t, m.a)}</b> gegen <b>${en(t, m.b)}</b>
+    ${lv ? html`<button class="livebadge" @click=${() => openLive(lv.id)}><span class="livedot"></span> LIVE · ${liveLine(lv.g)}</button>` : nothing}</div>
     <div class="rs">${m.board ? nothing : html`<button ?disabled=${!fb} @click=${() => callBoard(t.id, m.key, fb!, m.a!, m.b!)}>Aufrufen</button>`}
-    <button class="pri" @click=${() => play(m)}>Hier zählen</button><button @click=${() => enterResult(t, m)}>Ergebnis</button></div></div>`;
+    ${lv ? nothing : html`<button class="pri" @click=${() => play(m)}>Hier zählen</button>`}<button @click=${() => enterResult(t, m)}>Ergebnis</button></div></div>`; };
   const called = ready.filter(m => m.board).sort((a, b) => a.board! - b.board!), wait = ready.filter(m => !m.board);
   const ko = v.matches.filter(m => m.stage === 'k'), R = ko.length ? Math.max(...ko.map(m => m.r)) + 1 : 0;
   // Turnierstatistik aus den hier gezählten Spielen

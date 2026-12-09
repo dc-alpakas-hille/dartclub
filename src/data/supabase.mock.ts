@@ -177,6 +177,14 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     t.archived = a.p_on; return ok(null);
   },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
+  live_put: a => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    const p = a.p; DB.live_games ??= [];
+    DB.live_games = DB.live_games.filter(r => r.id !== p.id);
+    DB.live_games.push({ id: p.id, tournament_id: p.tournament_id || null, match_key: p.match_key, type: p.type, state: p.state, started_at: p.started_at, updated_at: new Date().toISOString() });
+    return ok(null);
+  },
+  live_end: a => { DB.live_games = (DB.live_games ?? []).filter(r => r.id !== a.p_id); return ok(null); },
   delete_game: a => {
     if (!isAdmin()) return err('nur für Admins', '42501');
     DB.tournament_results = DB.tournament_results.filter(r => r.game_id !== a.p_id);

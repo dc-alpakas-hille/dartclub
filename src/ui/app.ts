@@ -12,10 +12,11 @@ import { afterStatRender, statistikView } from './views/statistik';
 import { termineView } from './views/termine';
 import { trainingView } from './views/training';
 import { turniereView } from './views/turniere';
+import { liveView } from './views/live';
 
-const TABS: [string, string][] = [['termine', 'Termine'], ['training', 'Training'], ['turniere', 'Turniere'], ['ligen', 'Ligen'], ['statistik', 'Statistik'], ['kader', 'Kader']];
+const TABS: [string, string][] = [['termine', 'Termine'], ['training', 'Training'], ['turniere', 'Turniere'], ['live', 'Live'], ['ligen', 'Ligen'], ['statistik', 'Statistik'], ['kader', 'Kader']];
 const VIEWS: Record<string, () => unknown> = {
-  termine: termineView, training: trainingView, turniere: turniereView, ligen: ligenView, statistik: statistikView, kader: kaderView,
+  termine: termineView, training: trainingView, turniere: turniereView, live: liveView, ligen: ligenView, statistik: statistikView, kader: kaderView,
   konto: () => kontoView(boot),
 };
 const route = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'termine'; };
@@ -38,7 +39,7 @@ function shell() {
   return html`<header class="top"><div class="wrap">
       <div class="brand">${logo}<div><h1>DC Alpakas Hille</h1><span>Vereins-App</span></div></div>
       ${loggedIn ? html`<a class="who" href="#konto">${who || 'Konto'}</a>` : nothing}</div>
-    ${loggedIn && !m?.mustChange ? html`<nav class="wrap tabs">${TABS.map(([k, l]) => html`<a href="#${k}" class=${v === k ? 'on' : ''}>${l}${k === 'training' && S.cur ? html`<i class="live" aria-label="Spiel läuft"></i>` : nothing}</a>`)}</nav>` : nothing}
+    ${loggedIn && !m?.mustChange ? html`<nav class="wrap tabs">${TABS.map(([k, l]) => html`<a href="#${k}" class=${v === k ? 'on' : ''}>${l}${k === 'training' && S.cur ? html`<i class="live" aria-label="Spiel läuft"></i>` : nothing}${k === 'live' && S.live.length ? html`<b class="lcount">${S.live.length}</b>` : nothing}</a>`)}</nav>` : nothing}
     </header>
     ${__MOCK__ ? html`<div class="demo">Vorschau mit Beispieldaten, nichts wird an einen Server geschickt · Vereinscode ALPAKA · PIN 1234</div>` : nothing}
     ${loggedIn && (!S.online || S.pending) ? html`<div class="demo">${S.online ? `${S.pending} Änderungen werden hochgeladen …` : `Offline${S.pending ? ` · ${S.pending} Änderungen warten` : ''} · alles wird später hochgeladen`}</div>` : nothing}

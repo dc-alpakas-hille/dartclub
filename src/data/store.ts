@@ -21,6 +21,8 @@ export interface Match { id: string; teamId: string; startsAt: string; home: boo
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
 export interface Snapshot { statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
+/** Laufendes Spiel eines Geräts (Live-Ansicht) */
+export interface LiveGame { id: string; tournamentId: string | null; matchKey: string | null; g: Game; updatedAt: string }
 export interface Who { player: string | null; admin: boolean; device: string | null }
 export type Rsvp = 'y' | 'm' | 'n';
 
@@ -34,12 +36,13 @@ export interface State {
   snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
   sync: Record<string, any> | null;
   cur: Game | null;
+  live: LiveGame[];                                 // laufende Spiele aller Geräte
   online: boolean; pending: number; loadedAt: string | null;
 }
 
 export const S: State = {
   who: null, teams: [], allTeams: [], seasons: [], players: [], matches: [], rsvps: {}, lineup: {}, games: [], liga: [],
-  tournaments: [], results: {}, snapshots: {}, sync: null, cur: null, online: navigator.onLine, pending: 0, loadedAt: null,
+  tournaments: [], results: {}, snapshots: {}, sync: null, cur: null, live: [], online: navigator.onLine, pending: 0, loadedAt: null,
 };
 
 // ------------------------------------------------------------------ Benachrichtigung
@@ -50,7 +53,7 @@ const persist = debounce(() => {
   set('state', rest).catch(() => {});
   set('cur', cur).catch(() => {});
 }, 400);
-export function emit() { listeners.forEach(f => f()); persist(); }
+export function emit() { listeners.forEach(f => f()); persist(); liveTick(); }
 
 export let toastHook: (msg: string) => void = () => {};
 export const setToastHook = (f: (m: string) => void) => { toastHook = f; };
@@ -185,6 +188,35 @@ async function loadTeams() {
   const { data: ss } = await sb.from('league_seasons').select('event_id,team_id,label').order('archived_at', { ascending: false });
   S.seasons = ss ?? [];
 }
+async function loadLive() {
+  const { data } = await sb.from('live_games').select('id,tournament_id,match_key,state,updated_at').order('started_at');
+  const fresh = Date.now() - 3 * 3600e3;   // Spiele ohne Aufnahme seit 3 Stunden gelten als verlassen
+  S.live = (data ?? []).filter(r => Date.parse(r.updated_at) > fresh)
+    .map(r => ({ id: r.id, tournamentId: r.tournament_id, matchKey: r.match_key, g: r.state as Game, updatedAt: r.updated_at }));
+}
+
+// ------------------------------------------------------------------ Eigenes Spiel live veröffentlichen
+let liveSig = '', liveId: string | null = null, liveTimer: ReturnType<typeof setTimeout> | null = null;
+/** Nach jeder Änderung am laufenden Spiel (kurz entprellt) den Stand senden; Spiel zu Ende → Live-Eintrag löschen */
+function liveTick() {
+  // Spaß-Spiele im Training bleiben privat, Turnierspiele (auch Doppel/Spaßturnier) sind immer live
+  const g = S.cur && (S.cur.stats !== false || S.cur.tournament) && S.who ? S.cur : null;
+  const lv = g?.visits.at(-1);
+  const sig = g ? `${g.id}|${g.visits.length}|${lv?.seq}|${lv?.score}|${lv?.playerId}|${g.buf?.join(',') ?? ''}` : '';
+  if (sig === liveSig) return;
+  liveSig = sig;
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => {
+    if (!navigator.onLine) return;
+    const prev = liveId;
+    if (prev && prev !== g?.id) void sb.rpc('live_end', { p_id: prev });
+    liveId = g?.id ?? null;
+    if (!g) return;
+    const state = { id: g.id, type: g.type, cfg: g.cfg, pids: g.pids, names: g.names, visits: g.visits, buf: g.buf ?? [], startedAt: g.startedAt, inputMode: g.inputMode, tournament: g.tournament, stats: g.stats };
+    void sb.rpc('live_put', { p: { id: g.id, tournament_id: g.tournament?.id ?? '', match_key: g.tournament?.matchKey ?? null, type: g.type, state, started_at: g.startedAt } });
+  }, 350);
+}
+
 async function loadSnapshots() {
   const rows = await all<any>((a, b) => sb.from('league_snapshots').select('event_id,kind,data,fetched_at').range(a, b));
   const out: Record<string, Snapshot> = {};
@@ -195,7 +227,7 @@ async function loadSnapshots() {
 }
 
 const loaders: Record<string, () => Promise<void>> = {
-  players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams, snapshots: loadSnapshots,
+  live: loadLive, players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams, snapshots: loadSnapshots,
 };
 const pendingRefresh = new Set<string>();
 const doRefresh = debounce(async () => {
@@ -205,7 +237,7 @@ const doRefresh = debounce(async () => {
 export const refresh = (part: keyof typeof loaders) => { pendingRefresh.add(part); doRefresh(); };
 
 export async function loadAll() {
-  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {})]);
+  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {}), loadLive().catch(() => {})]);
   S.loadedAt = new Date().toISOString();
   emit();
 }
@@ -226,7 +258,7 @@ export function realtime() {
   if (channel) return;
   const map: [string, keyof typeof loaders][] = [
     ['rsvps', 'matches'], ['lineups', 'matches'], ['matches', 'matches'], ['players', 'players'], ['team_members', 'players'],
-    ['tournaments', 'tournaments'], ['tournament_results', 'tournaments'], ['game_players', 'games'],
+    ['tournaments', 'tournaments'], ['tournament_results', 'tournaments'], ['game_players', 'games'], ['live_games', 'live'],
   ];
   channel = sb.channel('club');
   for (const [table, part] of map)
