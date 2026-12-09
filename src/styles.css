@@ -203,3 +203,18 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
   .ingame .checkbtn{min-height:44px;margin:2px 0 6px;font-size:18px}
   .ingame .dgrid button{min-height:42px}
 }
+
+/* Letzte Aufnahmen auf der Spielerkarte */
+.pc .last{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px;min-height:30px;align-items:center}
+.pc .last span{font:700 20px/1 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;padding:5px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.pc .last span.new{border-color:var(--ab);color:var(--a)}
+.pc .last span.hi{font-weight:800}
+.pc .last span.bust{text-decoration:line-through;color:var(--r)}
+.pc .last span.mut{font:400 13px system-ui,sans-serif;padding:0;border:0;background:none;color:var(--mut)}
+@media (max-width:600px){.ingame .pc .last{grid-column:1/-1;margin:4px 0 2px;gap:4px;min-height:26px}.ingame .pc .last span{font-size:17px;padding:4px 7px}}
+@media (max-width:600px){.ingame .pc:has(.avgs)>.st{display:none}.ingame .pc .last{flex-wrap:nowrap;overflow:hidden}}
+/* Check-Button neben der Anzeige statt darüber (spart Höhe) */
+.disprow.has{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:stretch;margin-bottom:10px}
+.disprow.has .checkbtn{margin:0;min-height:0}.disprow.has .disp{margin:0}
+@media (max-width:600px){.ingame .disprow.has{margin-bottom:6px;gap:6px}.ingame .disprow.has .checkbtn{min-height:0;margin:0}}
+.checkbtn{color:light-dark(#fff,#0e0e0e)}

@@ -241,12 +241,19 @@ function x01Input(g: Game) {
   // Rest ist in einer Aufnahme checkbar → ein Tipp auf "Check" trägt genau den Rest ein, danach nur noch die Rückfragen
   const rest = x01Cur(g).rest, canCheck = x01CheckTotal(g, rest).kind === 'finish';
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Punkte dieser Aufnahme</div>
-    ${canCheck ? html`<button class="checkbtn" @click=${() => { t.inp = ''; x01Total(g, rest); }}>✓ Check ${rest}</button>` : nothing}
-    <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div>
+    <div class="disprow ${canCheck ? 'has' : ''}">${canCheck ? html`<button class="checkbtn" @click=${() => { t.inp = ''; x01Total(g, rest); }}>✓ Check ${rest}</button>` : nothing}
+      <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div></div>
     <div class="quick">${[26, 41, 45, 60, 81, 85, 100, 121, 140, 180].map(n => html`<button @click=${() => x01Total(g, n)}>${n}</button>`)}</div>
     <div class="kp">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => html`<button @click=${() => key(String(n))}>${n}</button>`)}
       <button aria-label="Löschen" @click=${() => key('b')}>⌫</button><button @click=${() => key('0')}>0</button><button class="ok" @click=${() => key('ok')}>OK</button></div>
     <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte.</p></div>`;
+}
+
+/** Die letzten Aufnahmen eines Spielers im laufenden Leg, neueste zuerst (überworfen = durchgestrichen) */
+function lastScores(g: Game, pid: string, leg?: number, n = 3) {
+  const vs = g.visits.filter(v => v.playerId === pid && (leg === undefined || v.leg === leg)).slice(-n).reverse();
+  if (!vs.length) return html`<div class="last"><span class="mut">noch keine Aufnahme</span></div>`;
+  return html`<div class="last">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.score}</span>`)}</div>`;
 }
 
 function gameView(g: Game) {
@@ -268,7 +275,8 @@ function gameView(g: Game) {
       return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${'●'.repeat(x.legs)}${'○'.repeat(Math.max(0, c.legs - x.legs))}</span></div>
         <div class="big">${rest}</div><div class="co">${ro ? ro.join(' · ') : ''}</div>
         <div class="avgs"><span><small>Ø Leg</small><b>${fmt(la[p][s.leg] ?? NaN)}</b></span><span><small>Ø Spiel</small><b>${fmt((sum[p] as X01Summary).darts ? ((sum[p] as X01Summary).pts / (sum[p] as X01Summary).darts) * 3 : NaN)}</b></span></div>
-        <div class="st">${(sum[p] as X01Summary).darts} Darts${x.last !== null ? ' · zuletzt ' + x.last : ''}</div></div>`;
+        ${lastScores(g, p, s.leg)}
+        <div class="st">${(sum[p] as X01Summary).darts} Darts</div></div>`;
     })}</div>`;
     inp = x01Input(g);
   } else if (isCo(g)) {
@@ -298,7 +306,8 @@ function gameView(g: Game) {
       const x = s.players[p];
       return html`<div class="pc ${i === s.turn ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.pts === lead && x.pts > 0 ? '▲ vorn' : ''}</span></div>
         <div class="big">${x.pts}</div><div class="co">${x.rounds}/${(g.cfg as HsCfg).rounds} Runden</div>
-        <div class="st">${pStats(g, sum, p)}${x.last !== null ? ' · zuletzt ' + x.last : ''}</div></div>`;
+        ${lastScores(g, p)}
+        <div class="st">${pStats(g, sum, p)}</div></div>`;
     })}</div>`;
     inp = hsInput(g);
   } else if (g.type === 'cri') {
