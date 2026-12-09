@@ -68,6 +68,8 @@ jobs:
       # eigener Name je Versuch, damit "Erneut ausführen" nicht an doppelten Artefakten scheitert
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist, name: 'github-pages-${{ github.run_attempt }}' }
+      # GitHub braucht manchmal ein paar Sekunden, bis das hochgeladene Artefakt gefunden wird
+      - run: sleep 20
       - id: deploy
         uses: actions/deploy-pages@v4
         with: { artifact_name: 'github-pages-${{ github.run_attempt }}' }
