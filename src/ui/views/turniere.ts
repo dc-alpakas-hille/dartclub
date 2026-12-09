@@ -30,7 +30,7 @@ function seeded(ids: string[], mode: TourCfg['seed']) {
   return a;
 }
 
-const nt = () => (U.nt ??= { name: '', date: today(), fmt: 'ko', groups: 2, adv: 2, start: 501, dout: true, boards: 2, seed: 'avg', players: [] as string[], bo: suggestBo(0), touched: false });
+const nt = () => (U.nt ??= { name: '', date: today(), fmt: 'ko', groups: 2, adv: 2, start: 501, dout: true, boards: 2, seed: 'avg', stats: true, players: [] as string[], bo: suggestBo(0), touched: false });
 
 /** Einstellungen eines Turniers (Format, Spielmodus, Best of, Boards, Setzliste), genutzt beim Anlegen und Ändern */
 function cfgControls(o: any, n: number) {
@@ -45,9 +45,11 @@ function cfgControls(o: any, n: number) {
         <p class="mut small">${o.touched ? html`Individuell eingestellt. <button class="lnk" @click=${() => { o.touched = false; rerender(); }}>Vorschlag wiederherstellen</button>`
           : `Vorschlag für ${n} Teilnehmer: ${n <= 8 ? 'Best of 5' : 'Best of 3'}, Halbfinale und Finale Best of 7. Jede Runde lässt sich einzeln ändern.`}</p></div>
       <div><label>Boards</label>${sg('boards', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']])}</div>
-      <div><label>Setzliste</label>${sg('seed', [['avg', 'Nach Ø der letzten 90 Tage'], ['rand', 'Zufällig']])}</div>`;
+      <div><label>Setzliste</label>${sg('seed', [['avg', 'Nach Ø der letzten 90 Tage'], ['rand', 'Zufällig']])}</div>
+      <div><label>Statistik</label>${sg('stats', [[true, 'Zählt für die Statistik'], [false, 'Spaßturnier']])}
+        ${o.stats === false ? html`<p class="mut small">Die Spiele werden gezählt und im Turnier ausgewertet, fließen aber nicht in die persönliche Statistik ein.</p>` : nothing}</div>`;
 }
-const cfgOf = (o: any): TourCfg => ({ fmt: o.fmt, groups: o.groups, adv: o.adv, bo: { ...o.bo }, start: o.start, dout: o.dout, boards: o.boards, seed: o.seed });
+const cfgOf = (o: any): TourCfg => ({ fmt: o.fmt, groups: o.groups, adv: o.adv, bo: { ...o.bo }, start: o.start, dout: o.dout, boards: o.boards, seed: o.seed, stats: o.stats !== false });
 const cfgProblem = (c: TourCfg, n: number) => n < 2 ? 'Mindestens 2 Teilnehmer' : c.fmt === 'grp' && n < c.groups * 2 ? `Für ${c.groups} Gruppen braucht es mindestens ${c.groups * 2} Teilnehmer` : null;
 
 function newView() {
@@ -75,7 +77,7 @@ function newView() {
 // ------------------------------------------------------------------ Format ändern (jeder darf)
 /** Bearbeitungsfeld für das Format; speichern stellt auf "von Hand" um, laufende Turniere werden neu ausgelost */
 function formatEditor(t: Tournament, cur: TourCfg) {
-  const e = (U.te ??= { id: t.id, ...structuredClone(cur), touched: true });
+  const e = (U.te ??= { id: t.id, ...structuredClone(cur), stats: cur.stats !== false, touched: true });
   const n = t.entrants.length, running = t.status !== 'open';
   const save = async () => {
     const cfg = { ...cfgOf(e), auto: false }, bad = running ? cfgProblem(cfg, n) : null;
@@ -143,7 +145,7 @@ function detailView(t: Tournament) {
   const play = (m: TMatch) => {
     if (S.cur) return toast('Auf diesem Gerät läuft schon ein Spiel');
     if (!m.board && fb) callBoard(t.id, m.key, fb, m.a!, m.b!);
-    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key });
+    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key }, t.cfg.stats !== false);
     location.hash = 'training';
   };
   const row = (m: TMatch) => html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${pname(m.a)}</b> gegen <b>${pname(m.b)}</b></div>
@@ -160,7 +162,7 @@ function detailView(t: Tournament) {
   const rows = Object.entries(ag).filter(([, a]) => a.darts).sort((x, y) => y[1].pts / y[1].darts - x[1].pts / x[1].darts);
   const canDelete = isAdmin() || t.createdBy === S.who?.player;
   return html`<div class="head"><div><button class="lnk" @click=${() => { U.tv = null; rerender(); }}>← Alle Turniere</button><h2>${t.name}</h2>
-      <div class="mut small">${yr(t.date)} · ${FMT[t.cfg.fmt]} · ${t.cfg.start} ${t.cfg.dout ? 'Double Out' : 'Single Out'} · ${t.entrants.length} Teilnehmer · ${t.cfg.boards} Board${t.cfg.boards > 1 ? 's' : ''}</div></div></div>
+      <div class="mut small">${yr(t.date)} · ${t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.cfg.start} ${t.cfg.dout ? 'Double Out' : 'Single Out'} · ${t.entrants.length} Teilnehmer · ${t.cfg.boards} Board${t.cfg.boards > 1 ? 's' : ''}</div></div></div>
     ${!v.matches.some(m => m.win && !m.bye) ? (U.te?.id === t.id ? formatEditor(t, t.cfg)
       : html`<p><button @click=${() => { U.te = null; formatEditor(t, t.cfg); rerender(); }}>Format ändern</button> <span class="mut small">möglich, bis das erste Ergebnis eingetragen ist</span></p>`) : nothing}
     ${v.done ? html`<div class="champ card"><span>Turniersieger</span><div class="num">${pname(v.champ)}</div></div>` : nothing}
@@ -178,7 +180,7 @@ function detailView(t: Tournament) {
     <section class="card ts"><h3>Turnierstatistik</h3>
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
         <tbody>${rows.map(([p, a]) => html`<tr><td>${pname(p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
-      <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. Sie zählen auch in die persönliche Statistik.</p></section>
+      <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
     ${canDelete ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Turnierbaum und Ergebnisse werden entfernt. Gezählte Spiele bleiben in der persönlichen Statistik.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
@@ -194,7 +196,7 @@ export function turniereView() {
           <h3>${t.name}</h3><div class="mut small">${t.entrants.length} angemeldet${inn ? ' · du bist dabei' : ''}</div></button>`;
       }
       const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {})));
-      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${FMT[t.cfg.fmt]} · ${t.entrants.length} Teilnehmer</div>
+      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.entrants.length} Teilnehmer</div>
         <h3>${t.name}</h3><div class="mut small">${v.done ? 'Sieger: ' + pname(v.champ) : `Läuft · ${v.matches.filter(m => m.win && !m.bye).length} Spiele gespielt`}</div></button>`;
     }) : html`<p class="card">Noch keine Turniere.</p>`}`;
 }

@@ -1,8 +1,9 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, calendarToken, canManage, deleteMatch, isAdmin, isDevice, me, player, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, type Match, type Rsvp,
+  S, calendarToken, canManage, deleteMatch, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
 } from '../../data/store';
-import { MONTHS, WD, dShort, hm, uuid, ymd } from '../../lib/util';
+import { MONTHS, WD, dShort, hm, parseYmd, today, uuid, ymd } from '../../lib/util';
+import type { Tournament } from '../../domain/tournament';
 import { U, choose, confirm, pinPad, prompt, rerender, toast } from '../core';
 import { functionUrl } from '../../data/supabase';
 import { downloadIcs } from '../../lib/ics';
@@ -102,6 +103,12 @@ export function termineView() {
   let ms = S.matches.filter(x => x.startsAt >= now);
   if (f === 'mine') ms = ms.filter(x => m!.teams.includes(x.teamId)); else if (f !== 'all') ms = ms.filter(x => x.teamId === f);
   const filters: [string, string][] = [...(hasT ? [['mine', 'Meine Mannschaften'] as [string, string]] : []), ['all', 'Alle'], ...S.teams.map(t => [t.id, t.league] as [string, string])];
+  // nur das nächste Mittwochs-Trainingsturnier, nicht in den Filtern einzelner Mannschaften
+  const nextTour = f === 'mine' || f === 'all' ? S.tournaments.filter(t => t.kind === 'weekly' && t.date >= today()).sort((a, b) => a.date.localeCompare(b.date))[0] : undefined;
+  const items: { at: string; match?: Match; tour?: Tournament }[] = [
+    ...ms.map(x => ({ at: x.startsAt, match: x })),
+    ...(nextTour ? [{ at: nextTour.date + 'T17:00:00.000Z', tour: nextTour }] : []),
+  ].sort((a, b) => a.at.localeCompare(b.at));
   let lastMon = '';
   return html`<div class="head"><h2>Nächste Spiele</h2>
     <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
@@ -110,7 +117,14 @@ export function termineView() {
     <div class="rs calbar"><button @click=${() => { U.showCal = !U.showCal; rerender(); }}>📅 Spiele in meinen Kalender</button></div>
     ${U.showCal ? calendarPanel() : nothing}
     ${U.showForm ? matchForm() : nothing}
-    ${ms.length ? ms.map(x => {
+    ${items.length ? items.map(it => {
+      if (it.tour) {
+        const tt = it.tour, d = parseYmd(tt.date), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+        const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
+        lastMon = mon;
+        return html`${head}${tourCard(tt, d)}`;
+      }
+      const x = it.match!;
       const t = team(x.teamId), d = new Date(x.startsAt), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
       const roster = S.players.filter(p => !p.archived && p.teams.includes(x.teamId));
       const st = (pid: string) => S.rsvps[x.id + '|' + pid];
@@ -141,4 +155,17 @@ export function termineView() {
         ${isAdmin() ? html`<div class="rs"><button class="lnk dang" @click=${async () => { if (await confirm('Termin löschen?', `${x.opponent} am ${dShort(ymd(d))}`, 'Löschen', true)) deleteMatch(x.id); }}>Termin löschen</button></div>` : nothing}
       </div></article>`;
     }) : html`<p class="card">Keine anstehenden Spiele.</p>`}`;
+}
+
+/** Karte für das nächste Trainingsturnier: An-/Abmelden direkt hier, Details unter Turniere */
+function tourCard(t: Tournament, d: Date) {
+  const m = me(), inn = !!m && t.entrants.includes(m.id), open = t.status === 'open';
+  const go = () => { U.tv = t.id; U.te = null; location.hash = 'turniere'; };
+  return html`<article class="m card tcard"><div class="when"><b>${WD[d.getDay()]}</b><span class="num">${dShort(t.date)}</span><span>Training</span></div><div>
+    <div class="lg">Vereinsabend</div>
+    <h3>${t.name}</h3>
+    <div class="small">${t.entrants.length} angemeldet${inn ? ' · du bist dabei' : ''}${open ? '' : ' · läuft schon'}</div>
+    ${t.entrants.length ? html`<div class="ppl">${t.entrants.map(pid => html`<span class="chip y">${pname(pid)}</span>`)}</div>` : nothing}
+    <div class="rs">${open && m && m.kind !== 'gast' ? html`<button class=${inn ? '' : 'pri'} @click=${() => tourRegister(t.id, m.id, !inn)}>${inn ? 'Abmelden' : 'Ich bin dabei'}</button>` : nothing}
+      <button @click=${go}>Zum Turnier</button></div></div></article>`;
 }

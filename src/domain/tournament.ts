@@ -11,6 +11,8 @@ export interface TourCfg {
   start: number; dout: boolean; boards: number; seed: 'avg' | 'rand';
   /** true = Format folgt automatisch der Teilnehmerzahl (bis jemand es von Hand ändert) */
   auto?: boolean;
+  /** false = Spaßturnier: Spiele zählen nicht in die persönliche Statistik */
+  stats?: boolean;
 }
 /** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
 export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }

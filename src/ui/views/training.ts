@@ -120,7 +120,7 @@ function addDart(g: Game, d: Dart) {
 }
 
 function newGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true): Game {
-  return { id: uuid(), type, cfg: prepCfg(type, cfg), pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, stats: tournament ? true : stats, buf: [] };
+  return { id: uuid(), type, cfg: prepCfg(type, cfg), pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, stats, buf: [] };
 }
 /** Spielabhängige Vorbereitung der Konfiguration (z. B. Zufallszahlen für Check80) */
 function prepCfg(type: GameType, cfg: any) {
