@@ -23,14 +23,18 @@ function avg90(pid: string) {
   return Number.isFinite(a) ? a : 0;
 }
 
-function seeded(ids: string[], mode: TourCfg['seed']) {
-  const a = [...ids];
-  if (mode === 'avg') a.sort((x, y) => avg90(y) - avg90(x));
+/** Teilnehmername: im Doppel "Anna & Ben" */
+const en = (t: Tournament, id: string | null | undefined) => (id && t.cfg.pairs?.[id] ? `${pname(id)} & ${pname(t.cfg.pairs[id])}` : pname(id));
+const enames = (t: Tournament, ids: string[]) => (t.cfg.pairs ? Object.fromEntries(ids.map(i => [i, en(t, i)])) : undefined);
+
+function seeded(ids: string[], mode: TourCfg['seed'], pairs?: Record<string, string>) {
+  const a = [...ids], sc = (x: string) => (pairs?.[x] ? (avg90(x) + avg90(pairs[x])) / 2 : avg90(x));
+  if (mode === 'avg') a.sort((x, y) => sc(y) - sc(x));
   else for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
 
-const nt = () => (U.nt ??= { name: '', date: today(), fmt: 'ko', groups: 2, adv: 2, start: 501, dout: true, boards: 2, seed: 'avg', stats: true, players: [] as string[], bo: suggestBo(0), touched: false });
+const nt = () => (U.nt ??= { name: '', date: today(), dbl: false, fmt: 'ko', groups: 2, adv: 2, start: 501, dout: true, boards: 2, seed: 'avg', stats: true, players: [] as string[], bo: suggestBo(0), touched: false });
 
 /** Einstellungen eines Turniers (Format, Spielmodus, Best of, Boards, Setzliste), genutzt beim Anlegen und Ändern */
 function cfgControls(o: any, n: number) {
@@ -46,19 +50,24 @@ function cfgControls(o: any, n: number) {
           : `Vorschlag für ${n} Teilnehmer: ${n <= 8 ? 'Best of 5' : 'Best of 3'}, Halbfinale und Finale Best of 7. Jede Runde lässt sich einzeln ändern.`}</p></div>
       <div><label>Boards</label>${sg('boards', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']])}</div>
       <div><label>Setzliste</label>${sg('seed', [['avg', 'Nach Ø der letzten 90 Tage'], ['rand', 'Zufällig']])}</div>
-      <div><label>Statistik</label>${sg('stats', [[true, 'Zählt für die Statistik'], [false, 'Spaßturnier']])}
-        ${o.stats === false ? html`<p class="mut small">Die Spiele werden gezählt und im Turnier ausgewertet, fließen aber nicht in die persönliche Statistik ein.</p>` : nothing}</div>`;
+      ${o.dbl ? html`<div><label>Statistik</label><p class="mut small">Doppel: Die Spiele werden im Turnier je Team ausgewertet, aber nicht in die persönliche Statistik übernommen.</p></div>`
+        : html`<div><label>Statistik</label>${sg('stats', [[true, 'Zählt für die Statistik'], [false, 'Spaßturnier']])}
+        ${o.stats === false ? html`<p class="mut small">Die Spiele werden gezählt und im Turnier ausgewertet, fließen aber nicht in die persönliche Statistik ein.</p>` : nothing}</div>`}`;
 }
-const cfgOf = (o: any): TourCfg => ({ fmt: o.fmt, groups: o.groups, adv: o.adv, bo: { ...o.bo }, start: o.start, dout: o.dout, boards: o.boards, seed: o.seed, stats: o.stats !== false });
+const cfgOf = (o: any): TourCfg => ({ fmt: o.fmt, groups: o.groups, adv: o.adv, bo: { ...o.bo }, start: o.start, dout: o.dout, boards: o.boards, seed: o.seed, stats: o.stats !== false && !o.pairs, ...(o.pairs ? { pairs: { ...o.pairs } } : {}) });
 const cfgProblem = (c: TourCfg, n: number) => n < 2 ? 'Mindestens 2 Teilnehmer' : c.fmt === 'grp' && n < c.groups * 2 ? `Für ${c.groups} Gruppen braucht es mindestens ${c.groups * 2} Teilnehmer` : null;
 
 function newView() {
-  const o = nt(), n = o.players.length;
+  const o = nt(), n = o.dbl ? Math.floor(o.players.length / 2) : o.players.length;
+  const pairsOf = () => { const r: [string, string][] = []; for (let i = 0; i + 1 < o.players.length; i += 2) r.push([o.players[i], o.players[i + 1]]); return r; };
   const all = active();
   const create = () => {
+    if (o.dbl && o.players.length % 2) return toast('Für ein Doppel braucht es eine gerade Spielerzahl');
     const cfg = cfgOf(o), bad = cfgProblem(cfg, n);
     if (bad) return toast(bad);
-    const t: Tournament = { id: uuid(), name: o.name.trim() || 'Turnier ' + dShort(o.date), date: o.date, cfg, entrants: seeded(o.players, o.seed), createdBy: S.who?.player ?? null };
+    let firsts = o.players;
+    if (o.dbl) { cfg.pairs = Object.fromEntries(pairsOf()); cfg.stats = false; firsts = pairsOf().map(p => p[0]); }
+    const t: Tournament = { id: uuid(), name: o.name.trim() || (o.dbl ? 'Doppelturnier ' : 'Turnier ') + dShort(o.date), date: o.date, cfg, entrants: seeded(firsts, o.seed, cfg.pairs), createdBy: S.who?.player ?? null };
     createTournament(t);
     U.nt = null; U.tv = t.id; rerender();
   };
@@ -66,24 +75,30 @@ function newView() {
     <div class="card"><div class="opt">
       <div><label for="tn">Name</label><input type="text" id="tn" .value=${o.name} @input=${(e: Event) => { o.name = (e.target as HTMLInputElement).value; }} placeholder="z. B. Weihnachtsturnier" autocomplete="off"></div>
       <div><label for="td">Datum</label><input type="date" id="td" .value=${o.date} @input=${(e: Event) => { o.date = (e.target as HTMLInputElement).value; }}></div>
+      <div><label>Art</label><div class="seg sel">${([[false, 'Einzel'], [true, 'Doppel (2er-Teams)']] as [boolean, string][]).map(([v, l]) => html`<button class=${o.dbl === v ? 'on' : ''} @click=${() => { o.dbl = v; rerender(); }}>${l}</button>`)}</div></div>
       ${cfgControls(o, n)}
-      <div><label>Teilnehmer (${n})</label><div class="seg sel">
+      <div><label>${o.dbl ? `Spieler (${o.players.length}) → ${n} Teams` : `Teilnehmer (${n})`}</label>
+      ${o.dbl ? html`<p class="mut small">Spieler nacheinander antippen: der 1. und 2. bilden ein Team, der 3. und 4. das nächste usw. Oder alle wählen und zufällig zusammenlosen.</p>` : nothing}
+      <div class="seg sel">
         ${all.map(p => html`<button class=${o.players.includes(p.id) ? 'on' : ''} @click=${() => { const i = o.players.indexOf(p.id); if (i >= 0) o.players.splice(i, 1); else o.players.push(p.id); rerender(); }}>${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`)}
         <button @click=${() => { o.players = n === all.length ? [] : all.map(p => p.id); rerender(); }}>${n === all.length ? 'Keine' : 'Alle'}</button>
-        <button @click=${async () => { const id = await addGuest(); if (id) o.players.push(id); rerender(); }}>+ Gast</button></div></div>
+        <button @click=${async () => { const id = await addGuest(); if (id) o.players.push(id); rerender(); }}>+ Gast</button></div>
+      ${o.dbl && o.players.length ? html`<div class="teams">${pairsOf().map(([a, b], i) => html`<span class="chip y">Team ${i + 1}: ${pname(a)} & ${pname(b)}</span>`)}
+          ${o.players.length % 2 ? html`<span class="chip o">${pname(o.players[o.players.length - 1])} sucht noch Partner</span>` : nothing}</div>
+        <button @click=${() => { for (let i = o.players.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o.players[i], o.players[j]] = [o.players[j], o.players[i]]; } rerender(); }}>🎲 Teams zufällig zusammenlosen</button>` : nothing}</div>
       <div><button class="pri" @click=${create}>Auslosen und starten</button></div></div></div>`;
 }
 
 // ------------------------------------------------------------------ Format ändern (jeder darf)
 /** Bearbeitungsfeld für das Format; speichern stellt auf "von Hand" um, laufende Turniere werden neu ausgelost */
 function formatEditor(t: Tournament, cur: TourCfg) {
-  const e = (U.te ??= { id: t.id, ...structuredClone(cur), stats: cur.stats !== false, touched: true });
+  const e = (U.te ??= { id: t.id, ...structuredClone(cur), stats: cur.stats !== false, dbl: !!cur.pairs, touched: true });
   const n = t.entrants.length, running = t.status !== 'open';
   const save = async () => {
     const cfg = { ...cfgOf(e), auto: false }, bad = running ? cfgProblem(cfg, n) : null;
     if (bad) return toast(bad);
     if (running && !await confirm('Turnier neu auslosen?', 'Mit dem neuen Format werden Gruppen und Spielplan neu ausgelost. Aufgerufene Boards werden zurückgesetzt.', 'Neu auslosen')) return;
-    try { await tourConfigure(t.id, cfg, running ? seeded(t.entrants, cfg.seed) : null, false); U.te = null; toast('Format geändert'); rerender(); }
+    try { await tourConfigure(t.id, cfg, running ? seeded(t.entrants, cfg.seed, cfg.pairs) : null, false); U.te = null; toast('Format geändert'); rerender(); }
     catch (err) { toast((err as Error).message); }
   };
   const back = async () => {
@@ -132,7 +147,7 @@ async function enterResult(t: Tournament, m: TMatch) {
   const k = (m.bo + 1) / 2, opts: [number, number][] = [];
   for (let l = 0; l < k; l++) opts.push([k, l]);
   for (let l = k - 1; l >= 0; l--) opts.push([l, k]);
-  const v = await choose('Ergebnis eintragen', `${pname(m.a)} gegen ${pname(m.b)} · Best of ${m.bo}`, opts.map(([x, y]) => ({ v: `${x}-${y}`, l: `${x}:${y}` })), true);
+  const v = await choose('Ergebnis eintragen', `${en(t, m.a)} gegen ${en(t, m.b)} · Best of ${m.bo}`, opts.map(([x, y]) => ({ v: `${x}-${y}`, l: `${x}:${y}` })), true);
   if (!v) return;
   const [x, y] = v.split('-').map(Number);
   setResult(t.id, m.key, m.a!, m.b!, x, y);
@@ -145,10 +160,10 @@ function detailView(t: Tournament) {
   const play = (m: TMatch) => {
     if (S.cur) return toast('Auf diesem Gerät läuft schon ein Spiel');
     if (!m.board && fb) callBoard(t.id, m.key, fb, m.a!, m.b!);
-    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key }, t.cfg.stats !== false);
+    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key }, t.cfg.stats !== false && !t.cfg.pairs, enames(t, [m.a!, m.b!]));
     location.hash = 'training';
   };
-  const row = (m: TMatch) => html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${pname(m.a)}</b> gegen <b>${pname(m.b)}</b></div>
+  const row = (m: TMatch) => html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${en(t, m.a)}</b> gegen <b>${en(t, m.b)}</b></div>
     <div class="rs">${m.board ? nothing : html`<button ?disabled=${!fb} @click=${() => callBoard(t.id, m.key, fb!, m.a!, m.b!)}>Aufrufen</button>`}
     <button class="pri" @click=${() => play(m)}>Hier zählen</button><button @click=${() => enterResult(t, m)}>Ergebnis</button></div></div>`;
   const called = ready.filter(m => m.board).sort((a, b) => a.board! - b.board!), wait = ready.filter(m => !m.board);
@@ -162,25 +177,25 @@ function detailView(t: Tournament) {
   const rows = Object.entries(ag).filter(([, a]) => a.darts).sort((x, y) => y[1].pts / y[1].darts - x[1].pts / x[1].darts);
   const canDelete = isAdmin() || t.createdBy === S.who?.player;
   return html`<div class="head"><div><button class="lnk" @click=${() => { U.tv = null; rerender(); }}>← Alle Turniere</button><h2>${t.name}</h2>
-      <div class="mut small">${yr(t.date)} · ${t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.cfg.start} ${t.cfg.dout ? 'Double Out' : 'Single Out'} · ${t.entrants.length} Teilnehmer · ${t.cfg.boards} Board${t.cfg.boards > 1 ? 's' : ''}</div></div></div>
+      <div class="mut small">${yr(t.date)} · ${t.cfg.pairs ? 'Doppel · ' : t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.cfg.start} ${t.cfg.dout ? 'Double Out' : 'Single Out'} · ${t.entrants.length} ${t.cfg.pairs ? 'Teams' : 'Teilnehmer'} · ${t.cfg.boards} Board${t.cfg.boards > 1 ? 's' : ''}</div></div></div>
     ${!v.matches.some(m => m.win && !m.bye) ? (U.te?.id === t.id ? formatEditor(t, t.cfg)
       : html`<p><button @click=${() => { U.te = null; formatEditor(t, t.cfg); rerender(); }}>Format ändern</button> <span class="mut small">möglich, bis das erste Ergebnis eingetragen ist</span></p>`) : nothing}
-    ${v.done ? html`<div class="champ card"><span>Turniersieger</span><div class="num">${pname(v.champ)}</div></div>` : nothing}
+    ${v.done ? html`<div class="champ card"><span>Turniersieger</span><div class="num">${en(t, v.champ)}</div></div>` : nothing}
     ${ready.length ? html`<section class="card ts"><h3>An den Boards</h3>${called.length ? called.map(row) : html`<p class="mut small">Noch kein Spiel aufgerufen. „Aufrufen“ teilt das nächste freie Board zu.</p>`}
       <h3 style="margin-top:16px">Spielbereit (${wait.length})</h3>${wait.length ? wait.map(row) : html`<p class="mut small">Alle bereiten Spiele sind aufgerufen.</p>`}</section>` : nothing}
     ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCD'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
-      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : ''}><td>${i + 1}. ${pname(r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
-      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${pname(m.a)} – ${pname(m.b)}</span><b>${m.win ? `${m.la}:${m.lb}` : '–'}</b></div>`)}</details></section>`)}</div>` : nothing}
+      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : ''}><td>${i + 1}. ${en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
+      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}` : '–'}</b></div>`)}</details></section>`)}</div>` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {
       const ms = ko.filter(m => m.r === r).sort((a, b) => a.i - b.i);
       return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''}">
-        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? pname(m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}</b></div>`)}</div>`)}</div></div>`;
+        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? en(t, m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}</b></div>`)}</div>`)}</div></div>`;
     })}</div></section>` : t.cfg.fmt === 'grp' ? html`<p class="mut small">Die K.-o.-Runde wird automatisch ausgelost, sobald alle Gruppenspiele gespielt sind: Gruppensieger gegen Zweite einer anderen Gruppe.</p>` : nothing}
     <section class="card ts"><h3>Turnierstatistik</h3>
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
-        <tbody>${rows.map(([p, a]) => html`<tr><td>${pname(p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
-      <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
+        <tbody>${rows.map(([p, a]) => html`<tr><td>${en(t, p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
+      <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.pairs ? 'Doppel: ausgewertet je Team, nicht in der persönlichen Statistik.' : t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
     ${canDelete ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Turnierbaum und Ergebnisse werden entfernt. Gezählte Spiele bleiben in der persönlichen Statistik.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
@@ -196,7 +211,7 @@ export function turniereView() {
           <h3>${t.name}</h3><div class="mut small">${t.entrants.length} angemeldet${inn ? ' · du bist dabei' : ''}</div></button>`;
       }
       const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {})));
-      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.entrants.length} Teilnehmer</div>
-        <h3>${t.name}</h3><div class="mut small">${v.done ? 'Sieger: ' + pname(v.champ) : `Läuft · ${v.matches.filter(m => m.win && !m.bye).length} Spiele gespielt`}</div></button>`;
+      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${t.cfg.pairs ? 'Doppel · ' : t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.entrants.length} ${t.cfg.pairs ? 'Teams' : 'Teilnehmer'}</div>
+        <h3>${t.name}</h3><div class="mut small">${v.done ? 'Sieger: ' + en(t, v.champ) : `Läuft · ${v.matches.filter(m => m.win && !m.bye).length} Spiele gespielt`}</div></button>`;
     }) : html`<p class="card">Noch keine Turniere.</p>`}`;
 }

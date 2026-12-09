@@ -13,6 +13,8 @@ export interface TourCfg {
   auto?: boolean;
   /** false = Spaßturnier: Spiele zählen nicht in die persönliche Statistik */
   stats?: boolean;
+  /** Doppelturnier: erster Spieler eines Teams → Partner. Teilnehmer (entrants) sind die ersten Spieler. */
+  pairs?: Record<string, string>;
 }
 /** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
 export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }

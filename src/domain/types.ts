@@ -44,6 +44,8 @@ export interface Game {
   tournament?: { id: string; matchKey: string };
   /** false = Spiel wird gespeichert, fließt aber nicht in die Statistik ein (z. B. Spaß zu Hause) */
   stats?: boolean;
+  /** Anzeigenamen je Seite, z. B. Doppel "Anna & Ben" (Schlüssel = pid) */
+  names?: Record<string, string>;
   /** Darts der laufenden, noch nicht abgeschlossenen Aufnahme */
   buf?: Dart[];
 }

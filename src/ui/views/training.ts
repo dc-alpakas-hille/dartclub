@@ -6,7 +6,10 @@ import {
   x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
-import { S, active, emit, finishGame, me, pname, setCur } from '../../data/store';
+import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../../data/store';
+
+/** Name einer Spielseite: im Doppel der Teamname, sonst der Spieler */
+const pname = (p: string | null | undefined) => (p && (S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -119,8 +122,8 @@ function addDart(g: Game, d: Dart) {
   else persist(g);
 }
 
-function newGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true): Game {
-  return { id: uuid(), type, cfg: prepCfg(type, cfg), pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, stats, buf: [] };
+function newGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true, names?: Record<string, string>): Game {
+  return { id: uuid(), type, cfg: prepCfg(type, cfg), pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, stats, names, buf: [] };
 }
 /** Spielabhängige Vorbereitung der Konfiguration (z. B. Zufallszahlen für Check80) */
 function prepCfg(type: GameType, cfg: any) {
@@ -128,9 +131,9 @@ function prepCfg(type: GameType, cfg: any) {
   if (type === 'c80') c.targets = Array.from({ length: c.rounds }, () => 2 + Math.floor(Math.random() * 79));
   return c;
 }
-export function startGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true) {
+export function startGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true, names?: Record<string, string>) {
   U.result = null; T().inp = '';
-  setCur(newGame(type, cfg, pids, tournament, stats));
+  setCur(newGame(type, cfg, pids, tournament, stats, names));
 }
 
 // ------------------------------------------------------------------ Ansichten

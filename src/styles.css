@@ -170,3 +170,4 @@ a.btn.pri{background:var(--ab);border-color:var(--ab);color:var(--k)}
 .regme.in{border-left-color:var(--g)}
 .tl.open{border-left:4px solid var(--ab)}
 .regme button{flex-shrink:0;white-space:nowrap}
+.teams{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
