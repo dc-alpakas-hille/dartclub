@@ -199,6 +199,17 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     t.entrants = a.p_on ? (t.entrants.includes(a.p_player) ? t.entrants : [...t.entrants, a.p_player]) : t.entrants.filter((x: string) => x !== a.p_player);
     return ok(t.entrants);
   },
+  tour_add_entrant: a => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);
+    if (!t) return err('Turnier nicht gefunden');
+    if (t.status !== 'running') return err('Das Turnier ist noch nicht gestartet, bitte normal anmelden');
+    const inside = [...t.entrants, ...Object.values(t.config.pairs ?? {})];
+    if (inside.includes(a.p_player) || (a.p_partner && inside.includes(a.p_partner))) return err('Ist schon im Turnier');
+    t.entrants = [...t.entrants, a.p_player];
+    t.config = { ...t.config, pk: true, ...(a.p_partner ? { pairs: { ...t.config.pairs, [a.p_player]: a.p_partner } } : {}) };
+    return ok(t.entrants);
+  },
   tour_configure: a => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);

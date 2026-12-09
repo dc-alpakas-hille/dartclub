@@ -1,11 +1,11 @@
 import { html, nothing } from 'lit-html';
 import {
-  autoCfg, boForSize, derive, freeBoard, planInfo, readyMatches, roundName, suggestBo, table,
+  autoCfg, boForSize, derive, freeBoard, planInfo, readyMatches, roundName, suggestBo, table, withEntrant,
   type TMatch, type TourCfg, type Tournament,
 } from '../../domain/tournament';
 import { avg3, type Rec } from '../../domain/stats';
 import {
-  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourConfigure, tourRegister,
+  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourRegister,
 } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util';
 import { U, choose, confirm, rerender, toast } from '../core';
@@ -145,6 +145,29 @@ function openView(t: Tournament) {
     ${isAdmin() ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Das Turnier und die Anmeldungen werden entfernt.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
+/** Laufendes Turnier: Spieler nachtragen (im Doppel ein ganzes Team) */
+async function addLate(t: Tournament) {
+  const res = new Map(Object.entries(S.results[t.id] ?? {}));
+  const inside = new Set([...t.entrants, ...Object.values(t.cfg.pairs ?? {})]);
+  const pick = async (title: string, skip?: string) => {
+    const opts = active().filter(p => !inside.has(p.id) && p.id !== skip).map(p => ({ v: p.id, l: p.name + (p.kind === 'gast' ? ' (Gast)' : '') }));
+    const v = await choose(title, 'Kommt hinten in die Setzliste. Schon gespielte Ergebnisse bleiben erhalten.', [...opts, { v: '+gast', l: '+ Gast' }], true);
+    return v === '+gast' ? addGuest() : v;
+  };
+  const pid = await pick(t.cfg.pairs ? 'Team nachtragen: 1. Spieler' : 'Spieler nachtragen');
+  if (!pid) return;
+  const partner = t.cfg.pairs ? await pick(`Partner für ${pname(pid)}`, pid) : undefined;
+  if (t.cfg.pairs && !partner) return;
+  const r = withEntrant(t, res, pid, partner ?? undefined);
+  if ('error' in r) return toast(r.error);
+  const v = derive(r.t, res), n = v.matches.filter(m => !m.bye && (m.a === pid || m.b === pid)).length;
+  if (!await confirm(`${en(r.t, pid)} nachtragen?`, t.cfg.fmt === 'ko' ? 'Spielt das bisherige Freilos.'
+    : `Kommt in ${t.cfg.fmt === 'liga' ? 'die Tabelle' : 'Gruppe ' + 'ABCDEFGH'[v.groups!.findIndex(G => G.includes(pid))]} und hat ${n} Spiele. Für die anderen dort kommt je ein Spiel dazu.`, 'Nachtragen')) return;
+  tourAddEntrant(t, pid, partner ?? undefined);
+  toast(`${en(r.t, pid)} ist nachgetragen`);
+  rerender();
+}
+
 async function enterResult(t: Tournament, m: TMatch) {
   const k = (m.bo + 1) / 2, opts: [number, number][] = [];
   for (let l = 0; l < k; l++) opts.push([k, l]);
@@ -200,6 +223,7 @@ function detailView(t: Tournament) {
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
         <tbody>${rows.map(([p, a]) => html`<tr><td>${en(t, p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
       <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.pairs ? 'Doppel: ausgewertet je Team, nicht in der persönlichen Statistik.' : t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
+    ${v.done ? nothing : html`<p><button @click=${() => addLate(t)}>+ ${t.cfg.pairs ? 'Team' : 'Spieler'} nachtragen</button> <span class="mut small">${t.cfg.fmt === 'ko' ? 'im K.-o.-System nur auf ein freies Freilos' : 'bis die K.-o.-Runde beginnt'}</span></p>`}
     ${canDelete ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Turnierbaum und Ergebnisse werden entfernt. Gezählte Spiele bleiben in der persönlichen Statistik.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 

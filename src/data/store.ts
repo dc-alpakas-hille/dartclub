@@ -380,6 +380,13 @@ export function tourRegister(id: string, pid: string, on: boolean) {
   queue({ kind: 'rpc', fn: 'tour_register', args: { p_tour: id, p_player: pid, p_on: on } });
   emit();
 }
+/** Laufendes Turnier: Teilnehmer (im Doppel mit Partner) hinten an die Setzliste anhängen. Ob es geht, prüft withEntrant vorher. */
+export function tourAddEntrant(t: Tournament, pid: string, partner?: string) {
+  t.entrants = [...t.entrants, pid];
+  t.cfg = { ...t.cfg, pk: true, ...(partner ? { pairs: { ...t.cfg.pairs, [pid]: partner } } : {}) };
+  queue({ kind: 'rpc', fn: 'tour_add_entrant', args: { p_tour: t.id, p_player: pid, p_partner: partner ?? null } });
+  emit();
+}
 /** Format setzen, optional neu auslosen (entrants = Setzliste) und starten. Online, weil andere gleichzeitig anmelden. */
 export async function tourConfigure(id: string, cfg: TourCfg, entrants: string[] | null, start: boolean) {
   await online(sb.rpc('tour_configure', { p_tour: id, p_cfg: cfg, p_entrants: entrants, p_start: start }));

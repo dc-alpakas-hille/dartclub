@@ -4,7 +4,7 @@ import {
   criState, criVisit, hitState, hitTargetDart, hitVisit, summarize, winnerOf,
   x01CheckTotal, x01EvalDarts, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from './engine';
-import { derive, readyMatches, suggestBo, type TourCfg, type TourResult } from './tournament';
+import { derive, readyMatches, suggestBo, withEntrant, type TourCfg, type TourResult, type Tournament } from './tournament';
 import type { Game, X01Summary } from './types';
 
 const x01 = (pids = ['a'], start = 301, legs = 1, dout = true): Game =>
@@ -242,5 +242,62 @@ describe('Gruppen mit Nachrückern', () => {
     expect(v.lucky).toHaveLength(2);
     const gi = new Map(v.groups!.flatMap((G, i) => G.map(p => [p, i] as [string, number])));
     expect(qf.every(m => gi.get(m.a!) !== gi.get(m.b!))).toBe(true);
+  });
+});
+
+describe('Teilnehmer nachtragen', () => {
+  const cfg = (fmt: TourCfg['fmt'], groups = 2): TourCfg => ({ fmt, groups, adv: 2, bo: suggestBo(8), start: 501, dout: true, boards: 2, seed: 'avg' });
+  const mk = (fmt: TourCfg['fmt'], n: number, groups = 2): Tournament => ({ id: 't', name: 'T', date: '2026-12-09', cfg: cfg(fmt, groups), entrants: Array.from({ length: n }, (_, i) => 'p' + i), status: 'running' });
+  /** Spielt die ersten k bereiten Spiele (a gewinnt) und gibt die Ergebnisse zurück */
+  const play = (t: Tournament, res: Map<string, TourResult>, k: number) => {
+    for (let i = 0; i < k; i++) { const m = readyMatches(derive(t, res))[0]; if (!m) break; res.set(m.key, { key: m.key, pa: m.a, pb: m.b, la: 3, lb: i % 3, board: null }); }
+    return res;
+  };
+  const decided = (t: Tournament, res: Map<string, TourResult>) => derive(t, res).matches.filter(m => m.win && !m.bye).map(m => `${m.win}>${m.win === m.a ? m.b : m.a} ${m.la}:${m.lb}`.replace(/ (\d):(\d)/, (_, x, y) => ` ${Math.max(+x, +y)}:${Math.min(+x, +y)}`)).sort();
+
+  it('jeder gegen jeden: Ergebnisse bleiben, der Neue spielt gegen alle', () => {
+    const t = mk('liga', 5), res = play(t, new Map(), 4);
+    const r = withEntrant(t, res, 'neu');
+    if ('error' in r) throw new Error(r.error);
+    expect(decided(r.t, res)).toEqual(decided(t, res));
+    const v = derive(r.t, res);
+    expect(v.matches.filter(m => m.a === 'neu' || m.b === 'neu')).toHaveLength(5);
+    expect(v.matches).toHaveLength(15);
+    // Ergebnis für ein neues Spiel landet unter eigenem Schlüssel und überschreibt nichts
+    const m = v.matches.find(x => x.a === 'neu' || x.b === 'neu')!;
+    expect(res.has(m.key)).toBe(false);
+    res.set(m.key, { key: m.key, pa: m.a, pb: m.b, la: 1, lb: 3, board: null });
+    expect(derive(r.t, res).matches.filter(x => x.win && !x.bye)).toHaveLength(5);
+  });
+
+  it('Gruppenphase: kommt in eine Gruppe, solange die K.-o.-Runde nicht begonnen hat', () => {
+    const t = mk('grp', 9), res = play(t, new Map(), 6);
+    const r = withEntrant(t, res, 'neu');
+    if ('error' in r) throw new Error(r.error);
+    expect(decided(r.t, res)).toEqual(decided(t, res));
+    expect(derive(r.t, res).groups!.map(g => g.length).sort()).toEqual([5, 5]);
+    // alle Gruppenspiele + erste K.-o.-Ergebnisse → nicht mehr möglich
+    const all = play(t, new Map(), 100), v = derive(t, all);
+    expect(v.done).toBe(true);
+    const half = new Map([...all].filter(([k]) => !k.startsWith('k1') && !k.startsWith('k2')));
+    expect('error' in withEntrant(t, half, 'neu')).toBe(true);
+  });
+
+  it('K.-o.: nur auf ein Freilos, dessen Spieler noch nicht weitergespielt hat', () => {
+    const t = mk('ko', 6), res = new Map<string, TourResult>();
+    const r = withEntrant(t, res, 'neu');
+    if ('error' in r) throw new Error(r.error);
+    expect(derive(r.t, res).matches.filter(m => m.bye)).toHaveLength(1);
+    // volles Feld von 8 mit Ergebnis → kein Platz
+    const full = mk('ko', 8);
+    expect('error' in withEntrant(full, play(full, new Map(), 1), 'neu')).toBe(true);
+  });
+
+  it('Doppel braucht einen Partner, doppelte Teilnehmer gehen nicht', () => {
+    const t = { ...mk('liga', 4), cfg: { ...cfg('liga'), pairs: { p0: 'q0', p1: 'q1', p2: 'q2', p3: 'q3' } } };
+    expect('error' in withEntrant(t, new Map(), 'x')).toBe(true);
+    expect('error' in withEntrant(t, new Map(), 'q1', 'x')).toBe(true);
+    const r = withEntrant(t, new Map(), 'x', 'y');
+    expect('t' in r && r.t.cfg.pairs!.x).toBe('y');
   });
 });

@@ -15,6 +15,8 @@ export interface TourCfg {
   stats?: boolean;
   /** Doppelturnier: erster Spieler eines Teams → Partner. Teilnehmer (entrants) sind die ersten Spieler. */
   pairs?: Record<string, string>;
+  /** Gruppenspiele heißen nach dem Spielerpaar statt nach der Position (ab einem nachgetragenen Teilnehmer) */
+  pk?: boolean;
 }
 /** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
 export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }
@@ -128,6 +130,27 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
     return { la: null, lb: null, win: null, board: r.board };
   };
 
+  // Gruppenspiele werden über das Spielerpaar gefunden, egal unter welchem Schlüssel sie gespeichert sind:
+  // So bleiben Ergebnisse gültig, wenn ein nachgetragener Teilnehmer den Spielplan verschiebt.
+  const pairKey = (a: string, b: string) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+  const byPair = new Map<string, TourResult>();
+  for (const r of results.values()) {
+    if (!r.key.startsWith('g') || !r.pa || !r.pb) continue;
+    const k = pairKey(r.pa, r.pb), o = byPair.get(k);
+    if (!o || (o.la == null && r.la != null)) byPair.set(k, r);
+  }
+  const gres = (key: string, a: string, b: string): Pick<TMatch, 'la' | 'lb' | 'win' | 'board'> => {
+    const own = results.get(key), pk = pairKey(a, b);
+    const cands = [own && (!own.pa || pairKey(own.pa, own.pb!) === pk) ? own : undefined, byPair.get(pk)].filter((x): x is TourResult => !!x);
+    const r = cands.find(x => x.la != null && x.lb != null) ?? cands[0];
+    if (!r) return { la: null, lb: null, win: null, board: null };
+    if (r.la != null && r.lb != null) {
+      if (r.pa === b && r.pb === a) return { la: r.lb, lb: r.la, win: r.la > r.lb ? b : a, board: null };
+      return { la: r.la, lb: r.lb, win: r.la > r.lb ? a : b, board: null };
+    }
+    return { la: null, lb: null, win: null, board: r.board };
+  };
+
   let groups: string[][] | null = null;
   let koEntrants: string[] | null = null, lucky: string[] | undefined, koSize: number | undefined;
   const grpOf = new Map<string, number>();
@@ -141,7 +164,7 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
       for (let r = 0; r < n - 1; r++) {
         for (let i = 0; i < n / 2; i++) {
           const a = L[i], b = L[n - 1 - i];
-          if (a && b) { const key = `g${gi}-${r}-${i}`; matches.push({ key, stage: 'g', g: gi, r, i, a, b, bo: c.bo.grp, ...res(key, a, b) }); }
+          if (a && b) { const key = c.pk ? `g:${pairKey(a, b)}` : `g${gi}-${r}-${i}`; matches.push({ key, stage: 'g', g: gi, r, i, a, b, bo: c.bo.grp, ...gres(key, a, b) }); }
         }
         L.splice(1, 0, L.pop()!);
       }
@@ -180,7 +203,7 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
     champ = prev[0]?.win ?? null;
   }
   // Boardzuteilung aus den Ergebnissen übernehmen
-  for (const m of matches) { const r = results.get(m.key); if (r && !m.win && r.board) m.board = r.board; }
+  for (const m of matches) { const r = results.get(m.key); if (r && !m.win && r.board && (!r.pa || (r.pa === m.a && r.pb === m.b) || (r.pa === m.b && r.pb === m.a))) m.board = r.board; }
   return { groups, matches, done: !!champ, champ, lucky, koSize };
 }
 
@@ -189,4 +212,27 @@ export function freeBoard(v: TourView, boards: number): number | null {
   const used = new Set(readyMatches(v).map(m => m.board).filter(Boolean));
   for (let b = 1; b <= boards; b++) if (!used.has(b)) return b;
   return null;
+}
+
+/**
+ * Teilnehmer in ein laufendes Turnier nachtragen: hinten an die Setzliste anhängen.
+ * Erlaubt, solange dadurch kein schon eingetragenes Ergebnis seine Gültigkeit verliert –
+ * also in der Gruppenphase bzw. bei "jeder gegen jeden" (neue Spiele gegen die eigene Gruppe),
+ * im K.-o.-System nur auf einen Freilos-Platz, dessen Spieler noch nicht weitergespielt hat.
+ * Gibt das neue Turnier zurück oder einen Grund, warum es nicht geht.
+ */
+export function withEntrant(t: Tournament, results: Map<string, TourResult>, pid: string, partner?: string): { t: Tournament } | { error: string } {
+  const inside = new Set([...t.entrants, ...Object.values(t.cfg.pairs ?? {})]);
+  if (inside.has(pid) || (partner && inside.has(partner))) return { error: 'Ist schon im Turnier' };
+  if (t.cfg.pairs && !partner) return { error: 'Im Doppel braucht es einen Partner' };
+  const cfg: TourCfg = { ...t.cfg, pk: true, ...(partner ? { pairs: { ...t.cfg.pairs, [pid]: partner } } : {}) };
+  const nt: Tournament = { ...t, cfg, entrants: [...t.entrants, pid] };
+  const before = derive(t, results), after = derive(nt, results);
+  if (before.done) return { error: 'Das Turnier ist schon beendet' };
+  const sig = (m: TMatch) => `${m.stage}|${m.win}|${m.win === m.a ? m.b : m.a}|${Math.max(m.la!, m.lb!)}|${Math.min(m.la!, m.lb!)}`;
+  const kept = new Set(after.matches.filter(m => m.win && !m.bye).map(sig));
+  if (before.matches.some(m => m.win && !m.bye && !kept.has(sig(m))))
+    return { error: t.cfg.fmt === 'ko' ? 'Im K.-o.-System geht das nur, solange ein Freilos frei ist und dessen Spieler noch nicht weitergespielt hat' : 'Die K.-o.-Runde hat schon begonnen' };
+  if (!after.matches.some(m => m.a === pid || m.b === pid)) return { error: 'Für den Teilnehmer ist kein Platz im Turnierbaum frei' };
+  return { t: nt };
 }
