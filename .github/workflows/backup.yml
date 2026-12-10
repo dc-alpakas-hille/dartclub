@@ -28,7 +28,10 @@ jobs:
           URL: ${{ secrets.VITE_SUPABASE_URL }}
           KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          curl -fsS -o /dev/null "$URL/rest/v1/teams?select=id&limit=1" -H "apikey: $KEY" || echo "::warning::API nicht erreichbar"
+          # löst eine echte Datenbankabfrage aus (ohne gültigen Token kommt bewusst eine Ablehnung zurück)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/rest/v1/rpc/viewer_live" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" -d '{"p_token":""}') || code=000
+          echo "Antwort: $code"; [ "$code" != 000 ] || echo "::warning::API nicht erreichbar"
       - name: Passwort vorhanden?
         id: chk
         run: |
