@@ -178,6 +178,8 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
   viewer_token: a => (isAdmin() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demotv') : err('nur für Admins', '42501')),
+  viewer_code: () => (isAdmin() ? ok('123456') : err('nur für Admins', '42501')),
+  viewer_redeem: a => (a.p_code === '123456' ? ok('demotv') : ok(null)),
   viewer_live: a => {
     if (a.p_token !== 'demotv') return err('Zuschauer-Link ungültig', '42501');
     const live = (DB.live_games ?? []) as any[];
@@ -300,7 +302,7 @@ export const functionUrl = (name: string) => `https://beispiel.supabase.co/funct
 export const sb = {
   from: (t: string) => new Query(t),
   rpc: (fn: string, args: any = {}) => Promise.resolve().then(() => {
-    if (!session && fn !== 'login_names' && fn !== 'viewer_live') return err('JWT fehlt', '42501');
+    if (!session && fn !== 'login_names' && fn !== 'viewer_live' && fn !== 'viewer_redeem') return err('JWT fehlt', '42501');
     const r = RPC[fn]?.(args) ?? err('Unbekannte Funktion ' + fn);
     save();
     return r;

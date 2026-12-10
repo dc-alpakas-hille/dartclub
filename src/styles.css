@@ -276,3 +276,4 @@ p.ok{color:var(--g)}
 html.tv .lcard{font-size:1.25em}
 html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .vend{margin-top:24px;text-align:center}
+.vcode{font-size:1.6em;letter-spacing:.15em;font-variant-numeric:tabular-nums}

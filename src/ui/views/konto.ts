@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { logout, registerDevice } from '../../data/auth';
-import { S, flush, isAdmin, isDevice, me, setPin, viewerToken } from '../../data/store';
+import { S, flush, isAdmin, isDevice, me, setPin, viewerCode, viewerToken } from '../../data/store';
 import { confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
 import { setTheme, theme, type Theme } from '../theme';
@@ -43,16 +43,17 @@ export function kontoView(onSessionChange: () => void) {
 }
 
 /** Admin: Zuschauer-Link für Fernseher/Bildschirme ohne Anmeldung */
-const V = { token: '', busy: false };
+const V = { token: '', code: '', busy: false };
 function viewerPanel() {
-  if (!V.token && !V.busy) { V.busy = true; viewerToken().then(t => { V.token = t; }).catch(e => toast((e as Error).message)).finally(() => { V.busy = false; rerender(); }); }
+  if (!V.token && !V.busy) { V.busy = true; Promise.all([viewerToken(), viewerCode()]).then(([t, c]) => { V.token = t; V.code = c; }).catch(e => toast((e as Error).message)).finally(() => { V.busy = false; rerender(); }); }
   const url = V.token ? `${location.origin}${location.pathname}#tv=${V.token}` : '';
   const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { toast(url); } };
   const renew = async () => {
-    if (!await confirm('Neuen Zuschauer-Link erzeugen?', 'Alle Bildschirme mit dem alten Link zeigen danach nichts mehr an und müssen den neuen Link öffnen.', 'Neu erzeugen', true)) return;
-    try { V.token = await viewerToken(true); toast('Neuer Link erzeugt'); rerender(); } catch (e) { toast((e as Error).message); }
+    if (!await confirm('Neuen Zuschauer-Link und Code erzeugen?', 'Alle Bildschirme mit dem alten Link oder Code zeigen danach nichts mehr an und müssen den neuen Link öffnen.', 'Neu erzeugen', true)) return;
+    try { V.token = await viewerToken(true); V.code = await viewerCode(); toast('Neuer Link und Code erzeugt'); rerender(); } catch (e) { toast((e as Error).message); }
   };
   return html`<div><label>Zuschauer-Link (Live ohne Anmeldung)</label>
     <p class="mut small">Für Fernseher oder Bildschirme im Vereinsheim: Der Link zeigt nur die gerade laufenden Spiele, ohne Anmeldung und ohne Bedienung. Nur an Vereinsgeräte weitergeben, nicht öffentlich posten.</p>
+    ${V.code ? html`<p>Zuschauer-Code: <b class="vcode">${V.code}</b></p><p class="mut small">Am Fernseher die App-Adresse öffnen, „Nur zuschauen“ wählen und den Code eintippen. Alternativ den Link öffnen.</p>` : nothing}
     ${url ? html`<div class="rs"><a class="btn" href=${url} target="_blank" rel="noopener">Öffnen</a><button @click=${copy}>Link kopieren</button><button class="lnk" @click=${renew}>Neu erzeugen</button></div>` : html`<p class="mut small">Lade …</p>`}</div>`;
 }

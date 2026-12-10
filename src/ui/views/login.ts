@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
 import { clubCode, loginNames, logout, pinLogin, setClubCode } from '../../data/auth';
-import { setPin } from '../../data/store';
-import { U, choose, pinPad, rerender, toast } from '../core';
+import { redeemViewerCode, setPin } from '../../data/store';
+import { U, choose, pinPad, prompt, rerender, toast } from '../core';
 import { emblem } from '../emblem';
 
 export interface LoginState { names: { id: string; name: string }[] | null; loading: boolean; error: string; busy: boolean }
@@ -32,7 +32,8 @@ export function loginView(onDone: () => void) {
       <p>Gib einmalig den Vereinscode ein. Du bekommst ihn vom Vorstand.</p>
       ${s.error ? html`<p class="down">${s.error}</p>` : nothing}
       <form @submit=${submit}><input type="text" id="code" autocomplete="off" autocapitalize="characters" placeholder="Vereinscode">
-      <div class="rs" style="margin-top:12px"><button class="pri">Weiter</button></div></form></section>`;
+      <div class="rs" style="margin-top:12px"><button class="pri">Weiter</button></div></form>
+      <div class="rs" style="margin-top:16px"><button type="button" @click=${watch}>Nur zuschauen (Fernseher)</button></div></section>`;
   }
   if (!s.names && !s.loading && !s.error) void loadNames();
   const pick = async (p: { id: string; name: string }) => {
@@ -51,7 +52,18 @@ export function loginView(onDone: () => void) {
     ${s.busy ? html`<p class="mut">Anmeldung läuft …</p>` : nothing}
     <div class="pgrid">${(s.names ?? []).map(p => html`<button ?disabled=${s.busy} @click=${() => pick(p)}>${p.name}</button>`)}</div>
     <div class="rs"><button class="lnk" @click=${forgot}>PIN vergessen?</button></div>
-    <p class="mut small">Vereinstablets richtet ein Admin unter „Konto“ als Vereinsgerät ein.</p></section>`;
+    <p class="mut small">Vereinstablets richtet ein Admin unter „Konto“ als Vereinsgerät ein.</p>
+    <div class="rs"><button class="lnk" @click=${watch}>Nur zuschauen (Fernseher)</button></div></section>`;
+}
+
+/** Zuschauer-Bildschirm: 6-stelligen Code eintippen, das Gerät merkt sich danach den Zuschauer-Link */
+async function watch() {
+  const c = await prompt('Nur zuschauen', 'Zeigt laufende Spiele ohne Anmeldung, z. B. auf dem Fernseher. Den 6-stelligen Zuschauer-Code findet ein Admin in der App unter „Konto“.', 'Zuschauer-Code');
+  if (!c) return;
+  try {
+    const t = await redeemViewerCode(c.replace(/\D/g, ''));
+    location.replace(location.pathname + '#tv=' + t); location.reload();
+  } catch (e) { toast((e as Error).message); }
 }
 
 /** Ohne E-Mail gibt es keine Selbst-Zurücksetzung: ein Admin setzt die PIN auf 1234 zurück */

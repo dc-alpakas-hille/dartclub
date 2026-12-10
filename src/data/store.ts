@@ -495,6 +495,12 @@ export async function syncLiga(force = false): Promise<Record<string, any> | nul
 
 // ------------------------------------------------------------------ Zuschauer-Link (ohne Anmeldung)
 export const viewerToken = (renew = false) => online<string>(sb.rpc('viewer_token', { p_renew: renew }));
+export const viewerCode = () => online<string>(sb.rpc('viewer_code'));
+export async function redeemViewerCode(code: string) {
+  const t = await online<string | null>(sb.rpc('viewer_redeem', { p_code: code }));
+  if (!t) throw new Error('Code falsch');
+  return t;
+}
 /** Live-Stände über den Zuschauer-Link laden; füllt nur, was die Live-Ansicht braucht */
 export async function loadViewer(token: string) {
   const r = await online<{ live: any[]; names: Record<string, string>; tournaments: Record<string, string> }>(sb.rpc('viewer_live', { p_token: token }));
