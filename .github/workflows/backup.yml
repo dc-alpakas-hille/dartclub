@@ -1,0 +1,63 @@
+# Nächtliche Datensicherung der Vereinsdatenbank (Supabase) – verschlüsselt, weil das Repository öffentlich ist.
+# Zusätzlich hält der tägliche Zugriff das Projekt im kostenlosen Plan wach (keine Pause nach 7 Tagen Inaktivität).
+# Wiederherstellen: siehe docs/BACKUP.md
+name: Backup
+
+on:
+  schedule:
+    - cron: '17 2 * * *'     # täglich ca. 03:17 Uhr deutscher Zeit
+  workflow_dispatch:
+  workflow_call:             # vor jedem Datenbank-Update aus deploy.yml
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: supabase/setup-cli@v1
+        with: { version: 3.5.0 }
+      - name: Wach halten (API-Abruf)
+        env:
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          curl -fsS -o /dev/null "$URL/rest/v1/teams?select=id&limit=1" -H "apikey: $KEY" || echo "::warning::API nicht erreichbar"
+      - name: Passwort vorhanden?
+        id: chk
+        run: |
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::warning::Kein BACKUP_PASSPHRASE-Secret gesetzt – es wird keine Sicherung erstellt (siehe docs/BACKUP.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.chk.outputs.ok == 'true'
+        run: supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Datenbank sichern
+        if: steps.chk.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          d="dartclub-$(date -u +%Y-%m-%d_%H%M)"; mkdir "$d"
+          supabase db dump --linked -f "$d/schema.sql"
+          supabase db dump --linked --role-only -f "$d/roles.sql"
+          supabase db dump --linked --data-only --use-copy -s public,auth -f "$d/data.sql"
+          for f in "$d"/*.sql; do test -s "$f" || { echo "::error::$f ist leer"; exit 1; }; done
+          tar czf "$d.tar.gz" "$d"
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 -o "$d.tar.gz.gpg" "$d.tar.gz"
+          rm -rf "$d" "$d.tar.gz"
+          echo "NAME=$d" >> "$GITHUB_ENV"
+          ls -l "$d.tar.gz.gpg"
+      - uses: actions/upload-artifact@v4
+        if: steps.chk.outputs.ok == 'true'
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz.gpg
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error

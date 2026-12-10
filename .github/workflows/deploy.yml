@@ -26,8 +26,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  backend:
+  backup:
     needs: test
+    uses: ./.github/workflows/backup.yml
+    secrets: inherit
+
+  backend:
+    needs: [test, backup]
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
