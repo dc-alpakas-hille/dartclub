@@ -177,6 +177,19 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     t.archived = a.p_on; return ok(null);
   },
   calendar_token: a => (isMember() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demo-token') : err('keine Berechtigung', '42501')),
+  event_save: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    const p = a.p; DB.club_events ??= [];
+    DB.club_events = DB.club_events.filter((e: any) => e.id !== p.id);
+    DB.club_events.push({ id: p.id, title: p.title, starts_at: p.starts_at, ends_at: p.ends_at || null, location: p.location || null, details: p.details || null, rsvp: p.rsvp, updated_at: new Date().toISOString() });
+    return ok(null);
+  },
+  event_delete: a => { if (!isAdmin()) return err('nur für Admins', '42501'); DB.club_events = (DB.club_events ?? []).filter((e: any) => e.id !== a.p_id); return ok(null); },
+  event_rsvp: a => {
+    DB.event_rsvps = (DB.event_rsvps ?? []).filter((r: any) => !(r.event_id === a.p_event && r.player_id === a.p_player));
+    if (a.p_status) DB.event_rsvps.push({ event_id: a.p_event, player_id: a.p_player, status: a.p_status });
+    return ok('ok');
+  },
   viewer_token: a => (isAdmin() ? ok(a.p_renew ? 'neu' + Math.random().toString(16).slice(2, 10) : 'demotv') : err('nur für Admins', '42501')),
   viewer_code: () => (isAdmin() ? ok('123456') : err('nur für Admins', '42501')),
   viewer_redeem: a => (a.p_code === '123456' ? ok('demotv') : ok(null)),

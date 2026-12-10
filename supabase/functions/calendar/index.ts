@@ -2,7 +2,7 @@
 // Ohne Anmeldung abrufbar, damit Google/Apple/Outlook-Kalender das Abo regelmäßig aktualisieren können.
 import { adminClient } from '../_shared/util.ts';
 
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 /** Zeilen nach RFC 5545 auf 75 Bytes falten */
 function fold(line: string): string {
@@ -36,7 +36,7 @@ Deno.serve(async req => {
   const names = want.length ? want.map(id => T.get(id)?.league ?? id).join(', ') : 'alle Mannschaften';
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DC Alpakas Hille//Vereins-App//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    `X-WR-CALNAME:${esc('DC Alpakas Hille – Spiele')}`, `X-WR-CALDESC:${esc('Liga- und Pokalspiele: ' + names)}`,
+    `X-WR-CALNAME:${esc('DC Alpakas Hille – Spiele')}`, `X-WR-CALDESC:${esc('Liga- und Pokalspiele: ' + names + ', dazu Vereinstermine')}`,
     'X-WR-TIMEZONE:Europe/Berlin', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H',
   ];
   for (const m of matches ?? []) {
@@ -47,6 +47,14 @@ Deno.serve(async req => {
       `LAST-MODIFIED:${stamp(new Date(m.updated_at ?? now))}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
       `SUMMARY:${esc(title)}`, ...(loc ? [`LOCATION:${esc(loc)}`] : []),
       `DESCRIPTION:${esc(`${t?.name ?? ''} · ${t?.league ?? ''}\nZu- und Absagen in der Vereins-App.`)}`, 'END:VEVENT');
+  }
+  // Vereinstermine für alle (immer dabei, unabhängig von der Mannschaftsauswahl)
+  const { data: evs } = await db.from('club_events').select('*').gte('starts_at', since).order('starts_at');
+  for (const e of evs ?? []) {
+    const start = new Date(e.starts_at), end = e.ends_at ? new Date(e.ends_at) : new Date(start.getTime() + 2 * 3600e3);
+    lines.push('BEGIN:VEVENT', `UID:ev-${e.id}@dc-alpakas-hille`, `DTSTAMP:${now}`, `LAST-MODIFIED:${stamp(new Date(e.updated_at ?? now))}`,
+      `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`, `SUMMARY:${esc(e.title)}`, ...(e.location ? [`LOCATION:${esc(e.location)}`] : []),
+      `DESCRIPTION:${esc((e.details ? e.details + '\n\n' : '') + (e.rsvp ? 'Zu- und Absagen in der Vereins-App.' : 'DC Alpakas Hille'))}`, 'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
   return new Response(lines.map(fold).join('\r\n') + '\r\n', {

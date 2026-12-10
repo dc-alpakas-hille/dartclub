@@ -1,7 +1,7 @@
 /** Einzelnen Termin als .ics-Datei erzeugen und herunterladen (für "In meinen Kalender") */
 export interface IcsEvent { uid: string; start: Date; hours: number; title: string; location?: string; description?: string }
 
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 function fold(line: string): string {
   const enc = new TextEncoder(), out: string[] = [];

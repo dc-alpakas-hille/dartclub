@@ -286,3 +286,6 @@ html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .rules li b{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-size:11px;margin-right:4px;color:#fff;background:#888}
 .rules li.error b{background:#c62828}.rules li.warn b{background:#e08a00}.rules li.error{font-weight:600;color:#c62828}
 .chip.helper{border-style:dashed}
+.edet{white-space:pre-wrap;margin:6px 0 8px;font-size:14px}
+.ecard .lg{color:var(--a)}
+textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:inherit;color:inherit;resize:vertical}

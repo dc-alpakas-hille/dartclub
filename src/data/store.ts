@@ -18,6 +18,8 @@ export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null; threek_participant?: number | null; threek_backend?: string | null; archived?: boolean }
 /** Frühere 3K-Saison einer Mannschaft (für das Archiv unter Ligen) */
 export interface Season { event_id: number; team_id: string | null; label: string; archived_at?: string }
+/** Vereinstermin für alle (Jahreshauptversammlung, Feier …) */
+export interface ClubEvent { id: string; title: string; startsAt: string; endsAt: string | null; location: string | null; details: string | null; rsvp: boolean }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
@@ -32,6 +34,7 @@ export interface State {
   teams: Team[]; allTeams: Team[]; seasons: Season[]; players: Player[]; matches: Match[];
   rsvps: Record<string, Rsvp>;                       // Schlüssel: matchId|playerId
   lineup: Record<string, true>;                     // aufgestellt, Schlüssel: matchId|playerId
+  events?: ClubEvent[]; eventRsvps?: Record<string, Rsvp>;   // Vereinstermine, Schlüssel: eventId|playerId
   games: GameRow[]; liga: LigaRow[];
   tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
   snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
@@ -159,6 +162,12 @@ async function loadMatches() {
   S.matches = matches.map(m => ({ id: m.id, teamId: m.team_id, startsAt: m.starts_at, home: m.home, opponent: m.opponent, venue: m.venue, address: m.address, competition: m.competition }));
   S.rsvps = Object.fromEntries(rsvps.map(r => [r.match_id + '|' + r.player_id, r.status]));
   S.lineup = Object.fromEntries(lineups.map(r => [r.match_id + '|' + r.player_id, true]));
+  const [evs, ers] = await Promise.all([
+    all<any>((a, b) => sb.from('club_events').select('*').gte('starts_at', since).order('starts_at').range(a, b)).catch(() => []),
+    all<any>((a, b) => sb.from('event_rsvps').select('event_id,player_id,status').range(a, b)).catch(() => []),
+  ]);
+  S.events = evs.map(e => ({ id: e.id, title: e.title, startsAt: e.starts_at, endsAt: e.ends_at, location: e.location, details: e.details, rsvp: e.rsvp }));
+  S.eventRsvps = Object.fromEntries(ers.map(r => [r.event_id + '|' + r.player_id, r.status]));
 }
 async function loadGames() {
   const rows = await all<any>((a, b) => sb.from('games')
@@ -261,7 +270,7 @@ let channel: ReturnType<typeof sb.channel> | null = null;
 export function realtime() {
   if (channel) return;
   const map: [string, keyof typeof loaders][] = [
-    ['rsvps', 'matches'], ['lineups', 'matches'], ['matches', 'matches'], ['players', 'players'], ['team_members', 'players'],
+    ['rsvps', 'matches'], ['lineups', 'matches'], ['matches', 'matches'], ['club_events', 'matches'], ['event_rsvps', 'matches'], ['players', 'players'], ['team_members', 'players'],
     ['tournaments', 'tournaments'], ['tournament_results', 'tournaments'], ['game_players', 'games'], ['live_games', 'live'],
   ];
   channel = sb.channel('club');
@@ -332,6 +341,27 @@ export function saveMatch(m: Match) {
   if (i >= 0) S.matches[i] = m; else S.matches.push(m);
   S.matches.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   queue({ kind: 'upsert', table: 'matches', row: { id: m.id, team_id: m.teamId, starts_at: m.startsAt, home: m.home, opponent: m.opponent, venue: m.venue, address: m.address, competition: m.competition, updated_at: new Date().toISOString() } });
+}
+export async function saveEvent(e: ClubEvent) {
+  await online(sb.rpc('event_save', { p: { id: e.id, title: e.title, starts_at: e.startsAt, ends_at: e.endsAt ?? '', location: e.location ?? '', details: e.details ?? '', rsvp: e.rsvp } }));
+  const xs = (S.events ??= []), i = xs.findIndex(x => x.id === e.id);
+  if (i >= 0) xs[i] = e; else xs.push(e);
+  xs.sort((a, b) => a.startsAt.localeCompare(b.startsAt)); emit();
+}
+export async function deleteEvent(id: string) {
+  await online(sb.rpc('event_delete', { p_id: id }));
+  S.events = (S.events ?? []).filter(e => e.id !== id); emit();
+}
+export function setEventRsvp(eventId: string, pid: string, status: Rsvp | null) {
+  const k = eventId + '|' + pid, r = (S.eventRsvps ??= {});
+  if (status) r[k] = status; else delete r[k];
+  queue({ kind: 'rpc', fn: 'event_rsvp', args: { p_event: eventId, p_player: pid, p_status: status } });
+  emit();
+}
+export async function setEventRsvpWithPin(eventId: string, pid: string, status: Rsvp | null, pin: string) {
+  const r = await online(sb.rpc('event_rsvp', { p_event: eventId, p_player: pid, p_status: status, p_pin: pin }));
+  if (r === 'ok') { const k = eventId + '|' + pid, x = (S.eventRsvps ??= {}); if (status) x[k] = status; else delete x[k]; emit(); }
+  return r as 'ok' | 'pin';
 }
 export function deleteMatch(id: string) {
   S.matches = S.matches.filter(m => m.id !== id);

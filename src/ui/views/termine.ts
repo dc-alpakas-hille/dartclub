@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
 import { checkLineup, systemOf, type Issue, type RuleCtx } from '../../domain/rules';
 import {
-  S, calendarToken, canManage, ruleCtx, deleteMatch, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
+  S, calendarToken, canManage, ruleCtx, deleteEvent, deleteMatch, saveEvent, setEventRsvp, setEventRsvpWithPin, type ClubEvent, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
 } from '../../data/store';
 import { MONTHS, WD, dShort, hm, parseYmd, today, uuid, ymd } from '../../lib/util';
 import { derive, type Tournament } from '../../domain/tournament';
@@ -140,20 +140,30 @@ export function termineView() {
   const filters: [string, string][] = [...(hasT ? [['mine', 'Meine Mannschaften'] as [string, string]] : []), ['all', 'Alle'], ...S.teams.map(t => [t.id, t.league] as [string, string])];
   // nur das nächste Mittwochs-Trainingsturnier, das noch nicht zu Ende gespielt ist; nicht in den Filtern einzelner Mannschaften
   const nextTour = f === 'mine' || f === 'all' ? S.tournaments.filter(t => t.kind === 'weekly' && t.date >= today() && (t.status === 'open' || !derive(t, new Map(Object.entries(S.results[t.id] ?? {}))).done)).sort((a, b) => a.date.localeCompare(b.date))[0] : undefined;
-  const items: { at: string; match?: Match; tour?: Tournament }[] = [
+  const evs = f === 'mine' || f === 'all' ? (S.events ?? []).filter(e => (e.endsAt ?? e.startsAt) >= now) : [];
+  const items: { at: string; match?: Match; tour?: Tournament; ev?: ClubEvent }[] = [
     ...ms.map(x => ({ at: x.startsAt, match: x })),
+    ...evs.map(e => ({ at: e.startsAt, ev: e })),
     ...(nextTour ? [{ at: nextTour.date + 'T17:00:00.000Z', tour: nextTour }] : []),
   ].sort((a, b) => a.at.localeCompare(b.at));
   let lastMon = '';
   const ctx = ruleCtx();
-  return html`<div class="head"><h2>Nächste Spiele</h2>
+  return html`<div class="head"><h2>Nächste Termine</h2>
     <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
-    ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine kommen automatisch aus 3K. Pokalspiele und Sondertermine hier anlegen.</span>
-      <button @click=${() => { U.showForm = !U.showForm; rerender(); }}>Termin anlegen</button></div>` : nothing}
+    ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine kommen automatisch aus 3K. Pokalspiele hier anlegen, Vereinstermine für alle (z. B. Jahreshauptversammlung) daneben.</span>
+      <span class="rs"><button @click=${() => { U.showForm = !U.showForm; U.evForm = null; rerender(); }}>Spiel anlegen</button>
+      <button @click=${() => { U.evForm = U.evForm ? null : newEventForm(); U.showForm = false; rerender(); }}>Vereinstermin anlegen</button></span></div>` : nothing}
     <div class="rs calbar"><button @click=${() => { U.showCal = !U.showCal; rerender(); }}>📅 Spiele in meinen Kalender</button></div>
     ${U.showCal ? calendarPanel() : nothing}
     ${U.showForm ? matchForm() : nothing}
+    ${U.evForm ? eventForm() : nothing}
     ${items.length ? items.map(it => {
+      if (it.ev) {
+        const d = new Date(it.ev.startsAt), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+        const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
+        lastMon = mon;
+        return html`${head}${eventCard(it.ev, d)}`;
+      }
       if (it.tour) {
         const tt = it.tour, d = parseYmd(tt.date), mon = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
         const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
@@ -195,6 +205,72 @@ export function termineView() {
         ${isAdmin() ? html`<div class="rs"><button class="lnk dang" @click=${async () => { if (await confirm('Termin löschen?', `${x.opponent} am ${dShort(ymd(d))}`, 'Löschen', true)) deleteMatch(x.id); }}>Termin löschen</button></div>` : nothing}
       </div></article>`;
     }) : html`<p class="card">Keine anstehenden Spiele.</p>`}`;
+}
+
+// ------------------------------------------------------------------ Vereinstermine für alle
+type EvForm = { id: string; title: string; date: string; time: string; end: string; location: string; details: string; rsvp: boolean; edit: boolean };
+const newEventForm = (): EvForm => ({ id: uuid(), title: '', date: ymd(new Date()), time: '19:00', end: '', location: '', details: '', rsvp: true, edit: false });
+const editEventForm = (e: ClubEvent): EvForm => {
+  const d = new Date(e.startsAt), hhmm = (x: Date) => `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`;
+  return { id: e.id, title: e.title, date: ymd(d), time: hhmm(d), end: e.endsAt ? hhmm(new Date(e.endsAt)) : '', location: e.location ?? '', details: e.details ?? '', rsvp: e.rsvp, edit: true };
+};
+function eventForm() {
+  const f = U.evForm as EvForm;
+  const inp = (k: keyof EvForm) => (e: Event) => { (f as any)[k] = (e.target as HTMLInputElement).value; };
+  const save = async (e: Event) => {
+    e.preventDefault();
+    if (!f.title.trim()) return toast('Bitte einen Titel eintragen');
+    const at = (t: string) => { const [y, mo, d] = f.date.split('-').map(Number), [h, mi] = t.split(':').map(Number); return new Date(y, mo - 1, d, h, mi); };
+    const start = at(f.time), end = f.end ? at(f.end) : null;
+    if (end && end <= start) return toast('Das Ende muss nach dem Beginn liegen');
+    try {
+      await saveEvent({ id: f.id, title: f.title.trim(), startsAt: start.toISOString(), endsAt: end?.toISOString() ?? null, location: f.location.trim() || null, details: f.details.trim() || null, rsvp: f.rsvp });
+      toast(f.edit ? 'Termin geändert' : 'Termin angelegt'); U.evForm = null; rerender();
+    } catch (err) { toast((err as Error).message); }
+  };
+  return html`<form class="card opt" @submit=${save}><h3>${f.edit ? 'Vereinstermin ändern' : 'Vereinstermin anlegen'}</h3>
+    <p class="mut small">Erscheint bei allen Mitgliedern unter Termine.</p>
+    <div><label for="et">Titel</label><input type="text" id="et" .value=${f.title} @input=${inp('title')} placeholder="z. B. Jahreshauptversammlung" autocomplete="off"></div>
+    <div class="row2"><div><label for="ed">Datum</label><input type="date" id="ed" .value=${f.date} @input=${inp('date')}></div>
+      <div><label for="eh">Beginn</label><input type="time" id="eh" .value=${f.time} @input=${inp('time')}></div></div>
+    <div><label for="ee">Ende (optional)</label><input type="time" id="ee" .value=${f.end} @input=${inp('end')}></div>
+    <div><label for="el">Ort</label><input type="text" id="el" .value=${f.location} @input=${inp('location')} placeholder="z. B. Vereinsheim"></div>
+    <div><label for="ex">Beschreibung, Tagesordnung</label><textarea id="ex" rows="6" .value=${f.details} @input=${inp('details')} placeholder="Einladungstext, Tagesordnung, Hinweise …"></textarea></div>
+    <div><label>Zu- und Absagen</label><div class="seg sel"><button type="button" class=${f.rsvp ? 'on' : ''} @click=${() => { f.rsvp = true; rerender(); }}>Ja, abfragen</button><button type="button" class=${!f.rsvp ? 'on' : ''} @click=${() => { f.rsvp = false; rerender(); }}>Nur Info</button></div></div>
+    <div class="rs"><button class="pri">Speichern</button><button type="button" @click=${() => { U.evForm = null; rerender(); }}>Abbrechen</button></div></form>`;
+}
+
+/** Vereinstermin: für alle Mitglieder (ohne Gäste), optional mit Zu-/Absage */
+function eventCard(e: ClubEvent, d: Date) {
+  const m = me(), all = S.players.filter(p => !p.archived && p.kind !== 'gast');
+  const st = (pid: string) => S.eventRsvps?.[e.id + '|' + pid];
+  const by = (s: Rsvp) => all.filter(p => st(p.id) === s);
+  const y = by('y'), mb = by('m'), n = by('n');
+  const mine = m && m.kind !== 'gast' ? st(m.id) ?? null : undefined;
+  const onDevice = async () => {
+    const pid = await choose('Wer antwortet?', '', all.map(p => ({ v: p.id, l: p.name })), true);
+    if (!pid) return;
+    const s = await choose(`${player(pid)!.name}: Zusage`, '', [{ v: 'y', l: LABEL.y, cls: 'pri' }, { v: 'm', l: LABEL.m }, { v: 'n', l: LABEL.n }, { v: 'x', l: 'Antwort löschen' }]);
+    if (!s) return;
+    const pin = await pinPad(`PIN für ${player(pid)!.name}`);
+    if (!pin) return;
+    try { toast((await setEventRsvpWithPin(e.id, pid, s === 'x' ? null : (s as Rsvp), pin)) === 'ok' ? 'Gespeichert' : 'PIN falsch'); } catch (err) { toast((err as Error).message); }
+  };
+  const ics = () => downloadIcs({ uid: 'ev-' + e.id, start: d, hours: e.endsAt ? Math.max(0.5, (Date.parse(e.endsAt) - d.getTime()) / 3600e3) : 2, title: e.title,
+    location: e.location ?? undefined, description: (e.details ? e.details + '\n\n' : '') + 'DC Alpakas Hille · Vereins-App' }, `${e.title} ${ymd(d)}.ics`.replace(/[^\p{L}\p{N} .-]/gu, ''));
+  return html`<article class="m card ecard"><div class="when"><b>${WD[d.getDay()]}</b><span class="num">${dShort(ymd(d))}</span><span>${hm(e.startsAt)}${e.endsAt ? '–' + hm(e.endsAt) : ''}</span></div><div>
+    <div class="lg">Vereinstermin · für alle</div>
+    <h3>${e.title}</h3>
+    ${e.location ? html`<div class="loc">${e.location}</div>` : nothing}
+    ${e.details ? html`<p class="edet">${e.details}</p>` : nothing}
+    ${e.rsvp ? html`<div class="small"><b>${y.length} zugesagt</b> <span class="mut">· ${mb.length} vielleicht · ${n.length} abgesagt · ${all.length - y.length - mb.length - n.length} offen</span></div>
+      ${y.length ? html`<div class="ppl">${y.map(p => html`<span class="chip y">${p.name}</span>`)}${mb.map(p => html`<span class="chip m">${p.name}</span>`)}</div>` : nothing}
+      ${mine !== undefined ? html`<div class="rs">${(['y', 'm', 'n'] as Rsvp[]).map(k => html`<button class="${k}${mine === k ? ' on' : ''}" @click=${() => setEventRsvp(e.id, m!.id, mine === k ? null : k)}>${LABEL[k]}</button>`)}</div>`
+        : isDevice() ? html`<div class="rs"><button @click=${onDevice}>Zu- oder absagen mit PIN</button></div>` : nothing}` : nothing}
+    <div class="rs"><button class="lnk" @click=${ics}>In Kalender eintragen</button>
+      ${isAdmin() ? html`<button class="lnk" @click=${() => { U.evForm = editEventForm(e); U.showForm = false; rerender(); scrollTo(0, 0); }}>Bearbeiten</button>
+        <button class="lnk dang" @click=${async () => { if (await confirm('Vereinstermin löschen?', `${e.title} am ${dShort(ymd(d))}. Auch alle Zu- und Absagen werden gelöscht.`, 'Löschen', true)) { try { await deleteEvent(e.id); } catch (err) { toast((err as Error).message); } } }}>Löschen</button>` : nothing}</div>
+  </div></article>`;
 }
 
 /** Karte für das nächste Trainingsturnier: An-/Abmelden direkt hier, Details unter Turniere */
