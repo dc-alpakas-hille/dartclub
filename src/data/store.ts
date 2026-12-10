@@ -179,7 +179,7 @@ async function loadTournaments() {
   ]);
   S.tournaments = ts.map(t => ({ id: t.id, name: t.name, date: t.played_on, cfg: t.config, entrants: t.entrants ?? [], createdBy: t.created_by, status: t.status ?? 'running', kind: t.kind ?? null }));
   S.results = {};
-  for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb };
+  for (const r of rs) (S.results[r.tournament_id] ??= {})[r.match_key] = { key: r.match_key, la: r.la, lb: r.lb, board: r.board, pa: r.pa, pb: r.pb, gameId: r.game_id };
 }
 async function loadTeams() {
   const { data, error } = await sb.from('teams').select('id,name,league,need,sort,threek_event,threek_org,threek_participant,threek_backend,archived').order('sort');
@@ -362,7 +362,7 @@ export function finishGame(g: Game, complete: boolean) {
     const L = legsOf(g), [pa, pb] = g.tournament.slots ?? g.pids, la = L[g.pids[0]].legs, lb = L[g.pids[1]].legs;
     payload.result = { pa, pb, la, lb };
     const r = (S.results[g.tournament.id] ??= {});
-    r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la, lb, board: null };
+    r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la, lb, board: null, gameId: g.id };
   }
   S.games.push({
     id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete, inStats: g.stats !== false,

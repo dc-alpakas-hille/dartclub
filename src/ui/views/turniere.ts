@@ -11,6 +11,7 @@ import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util'
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
 import { liveLine, openLive } from './live';
+import { openReport, reportPage } from './statistik';
 import { startGame } from './training';
 
 const FMT: Record<TourCfg['fmt'], string> = { ko: 'K.-o.-System', grp: 'Gruppen + K.-o.', liga: 'Jeder gegen jeden' };
@@ -258,6 +259,16 @@ function detailView(t: Tournament) {
   }
   const rows = Object.entries(ag).filter(([, a]) => a.darts).sort((x, y) => y[1].pts / y[1].darts - x[1].pts / x[1].darts);
   const canDelete = isAdmin() || t.createdBy === S.who?.player;
+  // Gespieltes Spiel antippen → ausführliche Auswertung (nur in der App gezählte Spiele haben Aufnahmen)
+  const gid = (m: TMatch) => (m.win && !m.bye && !m.wo ? S.results[t.id]?.[m.key]?.gameId : null) || null;
+  const rep = (m: TMatch) => {
+    const r = S.results[t.id]?.[m.key], id = gid(m)!;
+    const g = S.games.find(x => x.id === id), pids = g ? Object.keys(g.pl) : [];
+    const names: Record<string, string> = {};
+    if (r?.pa && r?.pb) for (const p of pids) names[p] = en(t, occ(t.cfg, r.pa) === p ? r.pa : occ(t.cfg, r.pb) === p ? r.pb : p);
+    U.repFrom = `${t.name} · ${stn(m)}`;
+    void openReport(id, names);
+  };
   return html`<div class="head"><div><button class="lnk" @click=${() => { U.tv = null; rerender(); }}>← Alle Turniere</button><h2>${t.name}</h2>
       <div class="mut small">${yr(t.date)} · ${t.cfg.pairs ? 'Doppel · ' : t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.cfg.start} ${t.cfg.dout ? 'Double Out' : 'Single Out'} · ${t.entrants.length} ${t.cfg.pairs ? 'Teams' : 'Teilnehmer'} · ${t.cfg.boards} Board${t.cfg.boards > 1 ? 's' : ''}</div></div></div>
     ${!v.matches.some(m => m.win && !m.bye) ? (U.te?.id === t.id ? formatEditor(t, t.cfg)
@@ -268,35 +279,52 @@ function detailView(t: Tournament) {
     ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCDEFGH'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
       <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${canMove ? html`<button class="lnk mv" title="In andere Gruppe verschieben oder tauschen" @click=${() => moveDlg(t, r.p, v.groups!)}>${en(t, r.p)} ⇄</button>` : en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
-      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}${m.wo ? ' w.o.' : ''}` : '–'}</b></div>`)}</details></section>`)}</div>
+      <details ?open=${v.done}><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => gid(m)
+        ? html`<button class="gm1 lnkrow" title="Spielstatistik anzeigen" @click=${() => rep(m)}><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.la}:${m.lb} ›</b></button>`
+        : html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}${m.wo ? ' w.o.' : ''}` : '–'}</b></div>`)}</details></section>`)}</div>
       ${v.lucky?.length ? html`<p class="mut small">Hervorgehoben: weiter in die K.-o.-Runde. ↗ = rückt als bester Nächstplatzierter nach, damit das ${v.koSize === 16 ? 'Achtelfinale' : v.koSize === 8 ? 'Viertelfinale' : 'Halbfinale'} voll wird${v.matches.some(m => m.stage === 'g' && !m.win) ? ' (Stand jetzt, noch nicht alle Gruppenspiele gespielt)' : ''}.</p>` : nothing}` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {
       const ms = ko.filter(m => m.r === r).sort((a, b) => a.i - b.i);
-      return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''}">
+      return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''} ${gid(m) ? 'has' : ''}" title=${gid(m) ? 'Spielstatistik anzeigen' : ''} @click=${() => gid(m) && rep(m)}>
         ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? en(t, m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}${m.wo && m.win !== m[s] ? html` <small class="mut">w.o.</small>` : ''}</b></div>`)}</div>`)}</div></div>`;
     })}</div></section>` : t.cfg.fmt === 'grp' ? html`<p class="mut small">Die K.-o.-Runde wird automatisch ausgelost, sobald alle Gruppenspiele gespielt sind: Gruppensieger gegen Zweite einer anderen Gruppe.</p>` : nothing}
     <section class="card ts"><h3>Turnierstatistik</h3>
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
         <tbody>${rows.map(([p, a]) => html`<tr><td>${t.cfg.pairs ? en(t, p) : pname(p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
-      <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.pairs ? 'Doppel: ausgewertet je Team, nicht in der persönlichen Statistik.' : t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
+      <p class="mut small">Gespielte Spiele in den Gruppen und im K.-o.-Baum antippen für die ausführliche Spielstatistik. Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.pairs ? 'Doppel: ausgewertet je Team, nicht in der persönlichen Statistik.' : t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
     ${v.done ? nothing : rosterSection(t)}
     ${v.done ? nothing : html`<p><button @click=${() => addLate(t)}>+ ${t.cfg.pairs ? 'Team' : 'Spieler'} nachtragen</button> <span class="mut small">${t.cfg.fmt === 'ko' ? 'im K.-o.-System nur auf ein freies Freilos' : 'bis die K.-o.-Runde beginnt'}</span></p>`}
     ${canDelete ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Turnierbaum und Ergebnisse werden entfernt. Gezählte Spiele bleiben in der persönlichen Statistik.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
+const isDone = (x: Tournament) => x.status !== 'open' && derive(x, new Map(Object.entries(S.results[x.id] ?? {}))).done;
+/** Anmeldung offen → laufend → gespielt, jeweils neueste zuerst */
+const tsorted = () => {
+  const rank = (x: Tournament) => (x.status === 'open' ? 0 : isDone(x) ? 2 : 1);
+  return S.tournaments.map(t => [rank(t), t] as const).sort((a, b) => a[0] - b[0] || (a[1].date < b[1].date ? 1 : -1)).map(x => x[1]);
+};
+
 export function turniereView() {
   if (U.tv === 'new') return newView();
   const t = U.tv && S.tournaments.find(x => x.id === U.tv);
+  if (t && U.rep) return reportPage('Zurück zum Turnier', U.repFrom ?? '');
   if (t) return detailView(t);
   return html`<div class="head"><h2>Turniere</h2><button class="pri" @click=${() => { U.nt = null; U.tv = 'new'; rerender(); }}>Neues Turnier</button></div>
-    ${S.tournaments.length ? [...S.tournaments].sort((a, b) => (a.status === 'open') !== (b.status === 'open') ? (a.status === 'open' ? -1 : 1) : (a.date < b.date ? 1 : -1)).map(t => {
+    ${S.tournaments.length ? tsorted().map((t, i, arr) => {
+      // Überschrift vor dem ersten abgeschlossenen Turnier: alle gespielten Turniere bleiben dauerhaft abrufbar
+      const head = isDone(t) && (i === 0 || !isDone(arr[i - 1])) ? html`<h3 class="h3" style="margin-top:18px">Gespielte Turniere (${arr.filter(isDone).length})</h3>` : nothing;
+      return html`${head}${tcard(t)}`;
+    }) : html`<p class="card">Noch keine Turniere.</p>`}`;
+}
+function tcard(t: Tournament) {
+  {
       if (t.status === 'open') {
         const mine = me(), inn = !!mine && t.entrants.includes(mine.id);
-        return html`<button class="card tl open" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · Anmeldung offen</div>
+        return html`<button class="card tl open" @click=${() => { U.tv = t.id; U.te = null; U.rep = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · Anmeldung offen</div>
           <h3>${t.name}</h3><div class="mut small">${t.entrants.length} angemeldet${inn ? ' · du bist dabei' : ''}</div></button>`;
       }
       const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {})));
-      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${t.cfg.pairs ? 'Doppel · ' : t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.entrants.length} ${t.cfg.pairs ? 'Teams' : 'Teilnehmer'}</div>
+      return html`<button class="card tl" @click=${() => { U.tv = t.id; U.te = null; U.rep = null; rerender(); }}><div class="lg">${WD[parseYmd(t.date).getDay()]}, ${yr(t.date)} · ${t.cfg.pairs ? 'Doppel · ' : t.cfg.stats === false ? 'Spaßturnier · ' : ''}${FMT[t.cfg.fmt]} · ${t.entrants.length} ${t.cfg.pairs ? 'Teams' : 'Teilnehmer'}</div>
         <h3>${t.name}</h3><div class="mut small">${v.done ? 'Sieger: ' + en(t, v.champ) : `Läuft · ${v.matches.filter(m => m.win && !m.bye).length} Spiele gespielt`}</div></button>`;
-    }) : html`<p class="card">Noch keine Turniere.</p>`}`;
+  }
 }

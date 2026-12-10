@@ -121,18 +121,21 @@ async function delGame(id: string, date: string) {
   try { await deleteGame(id); toast('Spiel gelöscht'); rerender(); } catch (e) { toast((e as Error).message); }
 }
 
-async function openReport(id: string) {
-  try { U.rep = await loadGameDetail(id); U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+export async function openReport(id: string, names?: Record<string, string>) {
+  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+}
+/** Ausführliche Auswertung eines gespeicherten Spiels (aus Statistik oder Turnier geöffnet) */
+export function reportPage(back: string, sub = '') {
+  const { g, minutes, names } = U.rep as { g: import('../../domain/types').Game; minutes: number | null; names?: Record<string, string> };
+  const nm = (p: string) => names?.[p] ?? pname(p);
+  const sum = new Map<string, number>(g.pids.map(p => [p, g.visits.filter(v => v.playerId === p && v.finish).length]));
+  return html`<div class="head"><div><button class="lnk" @click=${() => { U.rep = null; rerender(); }}>← ${back}</button>
+    <h2>${g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ')}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}</div></div></div>
+    ${x01Report(g, nm, minutes)}`;
 }
 
 export function statistikView() {
-  if (U.rep) {
-    const { g, minutes } = U.rep as { g: import('../../domain/types').Game; minutes: number | null };
-    const sum = new Map<string, number>(g.pids.map(p => [p, g.visits.filter(v => v.playerId === p && v.finish).length]));
-    return html`<div class="head"><div><button class="lnk" @click=${() => { U.rep = null; rerender(); }}>← Zurück zur Statistik</button>
-      <h2>${g.pids.map(p => `${pname(p)} ${sum.get(p)}`).join(' : ')}</h2><div class="mut small">${dShort(g.startedAt.slice(0, 10))}</div></div></div>
-      ${x01Report(g, p => pname(p), minutes)}`;
-  }
+  if (U.rep) return reportPage('Zurück zur Statistik');
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
   if (!q.p) return html`<p class="card">Noch keine Spieler.</p>`;

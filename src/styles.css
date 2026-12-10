@@ -277,3 +277,8 @@ html.tv .lcard{font-size:1.25em}
 html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .vend{margin-top:24px;text-align:center}
 .vcode{font-size:1.6em;letter-spacing:.15em;font-variant-numeric:tabular-nums}
+.lnkrow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;color:inherit;cursor:pointer;text-align:left;min-height:0}
+.lnkrow b{color:var(--a)}
+.bm.has{cursor:pointer}
+.bm.has:hover{outline:2px solid var(--a)}
+.bm.has::after{content:"Statistik ›";display:block;padding:3px 10px 5px;font-size:12px;font-weight:600;color:var(--a);text-align:right}

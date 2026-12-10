@@ -33,7 +33,7 @@ export function occ(c: TourCfg, id: string): string {
 }
 /** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
 export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }
-export interface TourResult { key: string; la: number | null; lb: number | null; board: number | null; pa?: string | null; pb?: string | null }
+export interface TourResult { key: string; la: number | null; lb: number | null; board: number | null; pa?: string | null; pb?: string | null; gameId?: string | null }
 
 export interface TMatch {
   key: string; stage: 'g' | 'k'; g?: number; r: number; i: number; size?: number;
