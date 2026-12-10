@@ -19,7 +19,7 @@ Sie ist mit AES-256 verschlüsselt, weil dieses Repository öffentlich ist, und 
 
 ## Sicherung herunterladen
 
-*Actions* → *Backup* → einen erfolgreichen Lauf öffnen → unten unter *Artifacts* die Datei `dartclub-…` laden
+*Actions* → *Backup* (oder *Veröffentlichen*) → einen erfolgreichen Lauf öffnen → unten unter *Artifacts* die Datei `dartclub-…` laden
 (eine ZIP-Datei mit `dartclub-….tar.gz.gpg` darin).
 
 Entschlüsseln und entpacken:
@@ -31,7 +31,31 @@ tar xzf backup.tar.gz
 
 Darin: `schema.sql`, `roles.sql`, `data.sql`.
 
-Tipp: Gelegentlich eine Sicherung zusätzlich lokal ablegen (z. B. NAS). Dann sind die Daten auch unabhängig von GitHub und Supabase vorhanden.
+## Automatisch auf die Synology (zweite Kopie, unabhängig von GitHub und Supabase)
+
+Das Skript `scripts/synology-backup.sh` holt jeden Tag die neueste Sicherung und legt sie auf dem NAS ab.
+Die Dateien bleiben verschlüsselt. Behalten werden die letzten 120 Sicherungen (ca. 4 Monate).
+
+1. **Token erstellen:** GitHub → Profilbild → *Settings* → *Developer settings* → *Personal access tokens* → *Fine-grained tokens* → *Generate new token*
+   - Name: `Dartclub Backup NAS`, Ablauf: 1 Jahr (Kalendererinnerung zum Erneuern setzen)
+   - *Resource owner*: `dc-alpakas-hille`, *Repository access*: nur `dartclub`
+   - *Permissions* → *Actions*: **Read-only** (sonst nichts)
+2. **Ordner auf der Synology:** z. B. gemeinsamer Ordner `Backups`, darin `Dartclub`.
+   In diesen Ordner zwei Dateien legen (z. B. per File Station):
+   - `synology-backup.sh` (aus diesem Repository, Ordner `scripts`)
+   - `.github-token` mit nur dem Token als Inhalt
+3. **Aufgabe anlegen:** DSM → *Systemsteuerung* → *Aufgabenplaner* → *Erstellen* → *Geplante Aufgabe* → *Benutzerdefiniertes Script*
+   - Allgemein: Name `Dartclub Backup`, Benutzer `root`
+   - Zeitplan: täglich, 05:00 Uhr
+   - Aufgabeneinstellungen → Befehl:
+     ```sh
+     sh /volume1/Backups/Dartclub/synology-backup.sh /volume1/Backups/Dartclub
+     ```
+     Optional: „Ausführungsdetails per E-Mail senden“ und „nur wenn das Script fehlerhaft beendet wird“ anhaken.
+4. Aufgabe markieren → *Ausführen*. Danach liegt `dartclub-….zip` im Ordner, und `backup.log` zeigt „gespeichert: …“.
+
+Die ZIP-Datei enthält die verschlüsselte `.tar.gz.gpg`. Öffnen wie unten beschrieben.
+Der Ordner sollte selbst in die NAS-Sicherung (Hyper Backup) einbezogen sein.
 
 ## Wiederherstellen
 
