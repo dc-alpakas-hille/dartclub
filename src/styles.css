@@ -264,7 +264,7 @@ p.ok{color:var(--g)}
 /* Ausführliche Spielauswertung */
 .report h4{margin:16px 0 6px;font-size:15px}.report .rtw{overflow-x:auto}
 .rt{min-width:360px}.rt td:first-child{white-space:nowrap;font-weight:600}
-.rt .brk{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;text-decoration-color:var(--ab)}
+.rt .legbrk{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;text-decoration-color:var(--ab)}
 .sbd{min-width:360px;font-variant-numeric:tabular-nums}.sbd th,.sbd td{text-align:center}.sbd td.r{text-align:right}
 .sbd th.w{color:var(--a)}.sbd .dc{background:var(--bg);color:var(--mut);font-size:12px;width:48px;text-align:center}
 .sbd .fin{color:var(--g);font-weight:800}.sbd .bust{color:var(--r);text-decoration:line-through}

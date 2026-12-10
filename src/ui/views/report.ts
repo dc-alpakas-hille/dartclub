@@ -49,7 +49,7 @@ export function x01Report(g: Game, name: (p: string) => string, minutes?: number
     ${tbl('Averages', ['Ø', 'First 9', 'First 12', 'First 15', 'First 18'], P.map(p => row(name(p), [avg(of(p)), firstN(p, 9), firstN(p, 12), firstN(p, 15), firstN(p, 18)].map(x => (Number.isFinite(x) ? fmt(x) : '–')))))}
     ${tbl('Darts je Leg', legHead, P.map(p => row(name(p), legs.map(l => { const d = of(p, l).reduce((a, v) => a + v.dartsThrown, 0); return legWinner(l) === p ? html`<b>${d}</b>` : html`<span class="mut">(${d})</span>`; }))))}
     ${tbl('Ø je Leg', legHead, P.map(p => row(name(p), legs.map(l => { const a = avg(of(p, l)); const brk = legWinner(l) === p && starter(l) !== p;
-      return html`<span class=${brk ? 'brk' : ''} title=${brk ? 'Break: Leg gegen den Anwurf gewonnen' : ''}>${Number.isFinite(a) ? fmt(a) : '–'}</span>`; }))))}
+      return html`<span class=${brk ? 'legbrk' : ''} title=${brk ? 'Break: Leg gegen den Anwurf gewonnen' : ''}>${Number.isFinite(a) ? fmt(a) : '–'}</span>`; }))))}
     ${tbl('Checkout-Quote', ['Gesamt', ...legHead], P.map(p => row(name(p), [html`<b>${pct(coLeg(p))}</b>`, ...legs.map(l => pct(coLeg(p, l)))])))}
     ${tbl('Checkouts je Leg', legHead, P.map(p => row(name(p), legs.map(l => { const v = of(p, l).find(x => x.finish); return v ? (isBullOff(v) ? 'Bull' : v.restBefore ?? '') : '–'; }))))}
     <p class="mut small">Unterstrichen = Break (Leg gegen den Anwurf gewonnen). Darts in Klammern = Leg verloren.</p>
