@@ -261,7 +261,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   set_lineup: a => {
     if (!canManage(a.p_match)) return err('nur Kapitäne oder Admins', '42501');
     const m = DB.matches.find(x => x.id === a.p_match);
-    if (!m || !DB.team_members.some(t => t.team_id === m.team_id && t.player_id === a.p_player)) return err('nicht im Kader dieser Mannschaft');
+    if (!m || (a.p_on && !DB.team_members.some(t => t.player_id === a.p_player))) return err('Spieler steht in keinem Mannschaftskader');
     DB.lineups = (DB.lineups ?? []).filter(r => !(r.match_id === a.p_match && r.player_id === a.p_player));
     if (a.p_on) DB.lineups.push({ match_id: a.p_match, player_id: a.p_player });
     return ok(null);

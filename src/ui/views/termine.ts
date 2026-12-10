@@ -1,6 +1,7 @@
 import { html, nothing } from 'lit-html';
+import { checkLineup, systemOf, type Issue, type RuleCtx } from '../../domain/rules';
 import {
-  S, calendarToken, canManage, deleteMatch, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
+  S, calendarToken, canManage, ruleCtx, deleteMatch, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
 } from '../../data/store';
 import { MONTHS, WD, dShort, hm, parseYmd, today, uuid, ymd } from '../../lib/util';
 import type { Tournament } from '../../domain/tournament';
@@ -25,6 +26,33 @@ async function rsvpOnDevice(m: Match) {
   } catch (e) { toast((e as Error).message); }
 }
 
+/** Regel-Check-Hinweise unter der Aufstellung (nur für Kapitäne und Admins) */
+function issuesBlock(xs: Issue[]) {
+  if (!xs.length) return nothing;
+  const ic = { error: '✗', warn: '!', info: 'i' };
+  return html`<ul class="rules">${xs.map(i => html`<li class=${i.level}><b>${ic[i.level]}</b> ${i.text} <span class="mut">(${i.rule})</span></li>`)}</ul>`;
+}
+
+/** Kapitän/Admin: Spieler einer anderen Mannschaft des Vereins als Aushilfe aufstellen */
+async function addHelper(m: Match, ctx: RuleCtx, lineup: string[]) {
+  const t = team(m.teamId), sys = t ? systemOf(t.league) : null;
+  const pool = S.players.filter(p => !p.archived && !p.teams.includes(m.teamId) && !lineup.includes(p.id)
+    && p.teams.some(tid => { const o = team(tid); return o && (!sys || systemOf(o.league) === sys); }));
+  if (!pool.length) return toast('Keine Spieler aus anderen Mannschaften dieser Liga');
+  const declined = Object.keys(S.rsvps).filter(k => k.startsWith(m.id + '|') && S.rsvps[k] === 'n').map(k => k.split('|')[1]);
+  const opts = pool.map(p => {
+    const bad = checkLineup(ctx, m.id, [...lineup, p.id], pname, declined).filter(i => i.level === 'error' && i.playerId === p.id);
+    const from = p.teams.map(tid => team(tid)?.league).filter(Boolean).join(', ');
+    return { v: p.id, l: `${p.name} · ${from}${bad.length ? ' · ✗ nicht erlaubt' : ''}`, cls: bad.length ? 'dang' : '' };
+  }).sort((a, b) => Number(a.cls === 'dang') - Number(b.cls === 'dang') || a.l.localeCompare(b.l));
+  const v = await choose('Aushilfe aufstellen', `Spieler aus anderen Mannschaften für ${t?.league ?? ''}. Die App prüft das Regelwerk und zeigt Verstöße unter der Aufstellung.`, opts, true);
+  if (!v) return;
+  setLineup(m.id, v, true);
+  const errs = checkLineup(ruleCtx(), m.id, [...lineup, v], pname, declined).filter(i => i.level === 'error');
+  if (errs.length) toast('Achtung: ' + errs[0].text);
+  rerender();
+}
+
 const STATUS: Record<Rsvp, string> = { y: 'Zugesagt', m: 'Vielleicht', n: 'Abgesagt' };
 
 /** Kapitän/Admin: Antwort und Aufstellung für einen Spieler setzen */
@@ -36,7 +64,14 @@ async function managePlayer(m: Match, pid: string) {
     ...(cur ? [{ v: 'x', l: 'Antwort löschen' }] : []),
   ], true);
   if (!v) return;
-  if (v === 'L') setLineup(m.id, pid, !up);
+  if (v === 'L') {
+    setLineup(m.id, pid, !up);
+    if (!up) {
+      const lineup = Object.keys(S.lineup).filter(x => x.startsWith(m.id + '|')).map(x => x.split('|')[1]);
+      const errs = checkLineup(ruleCtx(), m.id, lineup, pname).filter(i => i.level === 'error' && i.playerId === pid);
+      if (errs.length) toast('Achtung: ' + errs[0].text);
+    }
+  }
   else setRsvp(m.id, pid, v === 'x' ? null : (v as Rsvp));
   rerender();
 }
@@ -110,6 +145,7 @@ export function termineView() {
     ...(nextTour ? [{ at: nextTour.date + 'T17:00:00.000Z', tour: nextTour }] : []),
   ].sort((a, b) => a.at.localeCompare(b.at));
   let lastMon = '';
+  const ctx = ruleCtx();
   return html`<div class="head"><h2>Nächste Spiele</h2>
     <div class="seg">${filters.map(([k, l]) => html`<button class=${f === k ? 'on' : ''} @click=${() => { U.tf = k; rerender(); }}>${l}</button>`)}</div></div>
     ${isAdmin() ? html`<div class="sync small mut"><span>Ligatermine kommen automatisch aus 3K. Pokalspiele und Sondertermine hier anlegen.</span>
@@ -131,7 +167,9 @@ export function termineView() {
       const c = (s: Rsvp) => roster.filter(p => st(p.id) === s).length;
       const y = c('y'), mb = c('m'), n = c('n'), o = roster.length - y - mb - n, need = t?.need ?? 4;
       const mine = m && m.teams.includes(x.teamId) ? st(m.id) ?? null : undefined;
-      const cap = canManage(x.teamId), up = roster.filter(p => S.lineup?.[x.id + '|' + p.id]);
+      const cap = canManage(x.teamId), lineup = Object.keys(S.lineup).filter(k => k.startsWith(x.id + '|')).map(k => k.split('|')[1]);
+      const up = lineup.map(pid => player(pid)).filter((p): p is NonNullable<typeof p> => !!p), helpers = up.filter(p => !p.teams.includes(x.teamId));
+      const issues = cap ? checkLineup(ctx, x.id, lineup, pname, roster.filter(p => st(p.id) === 'n').map(p => p.id)) : [];
       const capNames = roster.filter(p => p.captainOf?.includes(x.teamId)).map(p => p.name);
       const head = mon !== lastMon ? html`<div class="mon">${mon}</div>` : nothing;
       lastMon = mon;
@@ -141,12 +179,14 @@ export function termineView() {
         <div class="loc">${x.venue || (x.home ? 'Heimspielstätte' : '')}${x.address ? ', ' + x.address : ''}</div>
         <div class="bar"><i style="width:${roster.length ? (y / roster.length) * 100 : 0}%"></i><i class="m" style="width:${roster.length ? (mb / roster.length) * 100 : 0}%"></i></div>
         <div class="small"><b class=${y >= need ? 'up' : 'down'}>${y} von ${need} benötigten Spielern zugesagt</b> <span class="mut">· ${mb} vielleicht · ${n} abgesagt · ${o} offen</span></div>
-        ${up.length ? html`<div class="small lineup"><b>Aufgestellt (${up.length}):</b> ${up.map(p => p.name).join(', ')}</div>` : nothing}
+        ${up.length ? html`<div class="small lineup"><b>Aufgestellt (${up.length}):</b> ${up.map(p => p.name + (helpers.includes(p) ? ' (Aushilfe)' : '')).join(', ')}</div>` : nothing}
+        ${issuesBlock(issues)}
         <div class="ppl">${roster.map(p => {
           const cls = `chip ${st(p.id) ?? 'o'}${S.lineup?.[x.id + '|' + p.id] ? ' up' : ''}`;
           return cap ? html`<button class="${cls} tap" title="Antwort oder Aufstellung ändern" @click=${() => managePlayer(x, p.id)}>${p.name}</button>`
             : html`<span class=${cls}>${p.name}</span>`;
-        })}</div>
+        })}${helpers.map(p => cap ? html`<button class="chip up tap helper" title="Aushilfe nicht mehr aufstellen" @click=${() => { setLineup(x.id, p.id, false); rerender(); }}>${p.name} · Aushilfe ✕</button>`
+          : html`<span class="chip up helper">${p.name} · Aushilfe</span>`)}${cap ? html`<button class="chip o tap" title="Spieler aus einer anderen Mannschaft aufstellen" @click=${() => addHelper(x, ctx, lineup)}>+ Aushilfe</button>` : nothing}</div>
         ${cap ? html`<div class="small mut">Als ${isAdmin() ? 'Admin' : 'Kapitän'}: Namen antippen, um für den Spieler zu- oder abzusagen oder ihn aufzustellen.</div>`
           : capNames.length ? html`<div class="small mut">Kapitän: ${capNames.join(', ')}</div>` : nothing}
         ${mine !== undefined ? html`<div class="rs">${(['y', 'm', 'n'] as Rsvp[]).map(k => html`<button class="${k}${mine === k ? ' on' : ''}" @click=${() => setRsvp(x.id, m!.id, mine === k ? null : k)}>${LABEL[k]}</button>`)}</div>`

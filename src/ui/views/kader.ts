@@ -1,10 +1,12 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, active, convertGuest, createPlayer, isAdmin, mergePlayers, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
+  S, active, pname, ruleCtx, team, convertGuest, createPlayer, isAdmin, mergePlayers, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
 } from '../../data/store';
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
 import { mannschaftenSection } from './mannschaften';
+import { checkLineup, checkTeam, clubOrder, usage, type System } from '../../domain/rules';
+import { dShort, today } from '../../lib/util';
 
 const KIND: Record<Kind, string> = { liga: 'Ligaspieler', mitglied: 'Vereinsmitglied ohne Liga', gast: 'Gast (nur heute)' };
 
@@ -65,6 +67,7 @@ export function kaderView() {
   return html`<div class="head"><h2>Kader</h2></div>
     ${adm ? nothing : html`<p class="mut small">Bearbeiten können nur Admins.</p>`}
     ${mannschaftenSection()}
+    ${rulesSection()}
     ${S.teams.map(t => { const ps = act.filter(p => p.teams.includes(t.id)); return html`<section class="card team"><div class="lg">${t.league}</div><h3>${t.name}</h3>
       <p class="mut small">${ps.length} Spieler · mindestens ${t.need} pro Spieltag</p>${ps.map(p => row(p, t.id))}</section>`; })}
     <section class="card team"><div class="lg">Ohne Ligabetrieb</div><h3>Vereinsmitglieder</h3>
@@ -80,4 +83,31 @@ export function kaderView() {
       ${o.kind === 'liga' ? html`<div><label>Mannschaften</label><div class="seg sel">${S.teams.map(t => html`<button class=${o.teams.includes(t.id) ? 'on' : ''} @click=${() => { const i = o.teams.indexOf(t.id); if (i >= 0) o.teams.splice(i, 1); else o.teams.push(t.id); rerender(); }}>${t.league}</button>`)}</div></div>` : nothing}
       <div><button class="pri" @click=${add}>Anlegen</button></div>
       <p class="mut small">Neue Spieler bekommen die Start-PIN 1234 und legen beim ersten Anmelden ihre eigene fest.</p></div></section>` : nothing}`;
+}
+
+/** Regel-Check: Einsätze und Aushilfen der Saison, Verstöße in kommenden Aufstellungen */
+function rulesSection() {
+  const ctx = ruleCtx(), t0 = today();
+  const up = ctx.matches.filter(m => m.date >= t0).map(m => {
+    const lineup = Object.keys(S.lineup).filter(k => k.startsWith(m.id + '|')).map(k => k.split('|')[1]);
+    const declined = Object.keys(S.rsvps).filter(k => k.startsWith(m.id + '|') && S.rsvps[k] === 'n').map(k => k.split('|')[1]);
+    return { m, xs: checkLineup(ctx, m.id, lineup, pname, declined).filter(i => i.level !== 'info') };
+  }).filter(x => x.xs.length);
+  const teamIssues = S.teams.flatMap(t => checkTeam(ctx, t.id));
+  const sys: [System, string][] = [['mkl', 'Mühlenkreisliga'], ['odl', 'Open Darts League']];
+  const tables = sys.map(([k, label]) => {
+    const order = clubOrder(ctx, k), rows = usage(ctx, k).filter(r => r.helper || Object.keys(r.apps).length > 1).sort((a, b) => b.helper - a.helper);
+    if (order.length < 2) return nothing;
+    return html`<h4>${label}</h4>${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th>Stamm</th>${order.map(t => html`<th class="r">${t.league.replace(/ Liga$/, '')}</th>`)}<th class="r">${k === 'mkl' ? 'Einsätze / erlaubt' : 'Aushilfen Hin / Rück'}</th></tr></thead>
+      <tbody>${rows.map(r => { const tot = Object.values(r.apps).reduce((a, b) => a + b, 0); return html`<tr><td>${pname(r.playerId)}</td><td>${r.home.league.replace(/ Liga$/, '')}</td>${order.map(t => html`<td class="r">${r.apps[t.id] ?? '–'}</td>`)}
+        <td class="r ${k === 'mkl' && r.limit && tot > r.limit ? 'down' : ''}">${k === 'mkl' ? `${tot} / ${r.limit ?? '–'}` : `${r.halves![0]} / ${r.halves![1]}`}</td></tr>`; })}</tbody></table>`
+      : html`<p class="mut small">Bisher keine Aushilfen.</p>`}`;
+  });
+  const n = up.reduce((a, x) => a + x.xs.length, 0) + teamIssues.length;
+  return html`<details class="card"><summary><b>Regel-Check: Aufstellungen & Aushilfen</b> <span class="small ${n ? 'down' : 'mut'}">· ${n ? n + ' Hinweis' + (n > 1 ? 'e' : '') : 'alles in Ordnung'}</span></summary>
+    <p class="mut small">Prüft Aufstellungen nach den Regelwerken der Mühlenkreisliga (Stand Juli 2026) und der ODL (Stand Februar 2026): Aushelfen nur eine Stufe nach unten, höchstens eine Aushilfe je Spieltag, keine Aushilfe an den letzten drei MKL-Spieltagen, Einsatzgrenze bei mehreren Mannschaften, ODL einmal pro Halbserie, 3 bis 9 Spieler. Gezählt werden in 3K gespielte Einzel und die Aufstellungen kommender Spiele.</p>
+    ${teamIssues.length ? html`<ul class="rules">${teamIssues.map(i => html`<li class=${i.level}><b>!</b> ${i.text} <span class="mut">(${i.rule})</span></li>`)}</ul>` : nothing}
+    ${up.length ? html`<h4>Kommende Spiele</h4>${up.map(({ m, xs }) => html`<div class="small"><b>${dShort(m.date)} · ${team(m.teamId)?.league}</b></div>
+      <ul class="rules">${xs.map(i => html`<li class=${i.level}><b>${i.level === 'error' ? '✗' : '!'}</b> ${i.text} <span class="mut">(${i.rule})</span></li>`)}</ul>`)}` : html`<p class="small">Keine Verstöße in den Aufstellungen kommender Spiele.</p>`}
+    ${tables}</details>`;
 }

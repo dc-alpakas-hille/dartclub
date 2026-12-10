@@ -8,6 +8,7 @@
 import { del, get, set } from 'idb-keyval';
 import { summarize, winnerOf, legsOf } from '../domain/engine';
 import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
+import type { Appearance, RuleCtx } from '../domain/rules';
 import type { Game, GameType, Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
@@ -16,7 +17,7 @@ export type Kind = 'liga' | 'mitglied' | 'gast';
 export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null; threek_participant?: number | null; threek_backend?: string | null; archived?: boolean }
 /** Frühere 3K-Saison einer Mannschaft (für das Archiv unter Ligen) */
-export interface Season { event_id: number; team_id: string | null; label: string }
+export interface Season { event_id: number; team_id: string | null; label: string; archived_at?: string }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
@@ -149,7 +150,7 @@ async function loadPlayers() {
   }));
 }
 async function loadMatches() {
-  const since = new Date(Date.now() - 60 * 864e5).toISOString();
+  const since = new Date(Date.now() - 400 * 864e5).toISOString();   // ganze Saison, für den Regel-Check
   const [matches, rsvps, lineups] = await Promise.all([
     all<any>((a, b) => sb.from('matches').select('*').gte('starts_at', since).order('starts_at').range(a, b)),
     all<any>((a, b) => sb.from('rsvps').select('match_id,player_id,status').range(a, b)),
@@ -186,7 +187,7 @@ async function loadTeams() {
   if (error) throw new Error(error.message);
   S.allTeams = data ?? [];
   S.teams = S.allTeams.filter(t => !t.archived);
-  const { data: ss } = await sb.from('league_seasons').select('event_id,team_id,label').order('archived_at', { ascending: false });
+  const { data: ss } = await sb.from('league_seasons').select('event_id,team_id,label,archived_at').order('archived_at', { ascending: false });
   S.seasons = ss ?? [];
 }
 async function loadLive() {
@@ -509,3 +510,33 @@ export async function loadViewer(token: string) {
   S.live = r.live.map(x => ({ id: x.id, tournamentId: x.tournament_id, matchKey: x.match_key, g: x.state as Game, updatedAt: x.updated_at }));
   emit();
 }
+
+// ------------------------------------------------------------------ Regel-Check (Ligaregelwerke)
+/** Beginn der laufenden Saison einer Mannschaft: nach dem letzten Saisonwechsel, sonst alles Geladene */
+const seasonStart = (teamId: string) => S.seasons.filter(s => s.team_id === teamId && s.archived_at).map(s => s.archived_at!.slice(0, 10)).sort().at(-1) ?? '0000';
+/** Kontext für src/domain/rules: Kader, Spiele und Einsätze (gespielt aus 3K, geplant aus Aufstellungen) */
+export function ruleCtx(): RuleCtx {
+  const teams = S.teams.map(t => ({ id: t.id, league: t.league, sort: t.sort }));
+  const members: Record<string, string[]> = {};
+  for (const p of S.players) if (!p.archived) for (const t of p.teams) (members[t] ??= []).push(p.id);
+  const matches = S.matches.map(m => ({ id: m.id, teamId: m.teamId, date: localDay(m.startsAt), competition: m.competition }))
+    .filter(m => m.date >= seasonStart(m.teamId));
+  const known = new Set(matches.map(m => m.id));
+  const apps: Appearance[] = [];
+  const played = new Set<string>();
+  for (const l of S.liga) {
+    const mm = /^3k:(\d+):/.exec(l.id);
+    if (!mm || !l.teamId) continue;
+    const matchId = '3k:' + mm[1];
+    if (!known.has(matchId) && l.date < seasonStart(l.teamId)) continue;
+    apps.push({ playerId: l.playerId, teamId: l.teamId, matchId, date: l.date, planned: false });
+    played.add(matchId + '|' + l.playerId);
+  }
+  const t0 = today();
+  for (const k of Object.keys(S.lineup)) {
+    const [matchId, pid] = k.split('|'), m = matches.find(x => x.id === matchId);
+    if (m && m.date >= t0 && !played.has(k)) apps.push({ playerId: pid, teamId: m.teamId, matchId, date: m.date, planned: true });
+  }
+  return { teams, members, matches, appearances: apps };
+}
+const localDay = (iso: string) => ymd(new Date(iso));

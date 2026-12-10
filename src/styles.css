@@ -282,3 +282,7 @@ html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .bm.has{cursor:pointer}
 .bm.has:hover{outline:2px solid var(--a)}
 .bm.has::after{content:"Statistik ›";display:block;padding:3px 10px 5px;font-size:12px;font-weight:600;color:var(--a);text-align:right}
+.rules{list-style:none;margin:8px 0;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--line) 35%,transparent);font-size:13px;display:grid;gap:4px}
+.rules li b{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-size:11px;margin-right:4px;color:#fff;background:#888}
+.rules li.error b{background:#c62828}.rules li.warn b{background:#e08a00}.rules li.error{font-weight:600;color:#c62828}
+.chip.helper{border-style:dashed}
