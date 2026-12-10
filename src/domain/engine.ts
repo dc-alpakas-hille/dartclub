@@ -39,6 +39,34 @@ export function x01State(g: Game): X01State {
   return { players, leg, turn, winner };
 }
 
+/** Ausbullen-Visit: Leg gewonnen ohne Check (0 Darts, 0 Punkte) */
+export const isBullOff = (v: Visit) => v.finish && v.dartsThrown === 0;
+
+/** 51-Darts-Regel: alle Spieler haben im laufenden Leg mindestens 51 Darts geworfen, die Runde ist komplett */
+export function x01BullDue(g: Game): boolean {
+  const c = g.cfg as X01Cfg;
+  if (g.type !== 'x01' || !c.bull51) return false;
+  const s = x01State(g);
+  if (s.winner) return false;
+  const P = g.pids.map(p => s.players[p]);
+  return P.every(x => x.legDarts >= 51) && P.every(x => x.legVisits === P[0].legVisits);
+}
+export function x01BullVisit(g: Game, winner: string): Visit {
+  const s = x01State(g);
+  return { seq: nextSeq(g), playerId: winner, leg: s.leg, score: 0, dartsThrown: 0, doubleDarts: 0, bust: false, finish: true, restBefore: s.players[winner].rest };
+}
+
+/**
+ * Plausible Anzahl Darts aufs Doppel. Wer z. B. von 100 checkt, braucht erst einen Dart auf die 60,
+ * kann also höchstens (benutzte Darts − kürzester Weg + 1) aufs Doppel geworfen haben; bei Rest 40
+ * und einem Dart ist es genau einer. Ohne Check: 3 − (Darts bis zum Doppel).
+ */
+export function doubleRange(rest: number, finish: boolean, used = 3): [number, number] {
+  const r = checkoutRoute(rest), min = r ? r.length : 4;
+  if (finish) return [1, Math.max(1, used - min + 1)];
+  return [0, Math.max(0, 3 - (min - 1))];
+}
+
 /** Wer ist bei X01 oder 121/170 dran, mit welchem Rest? (gemeinsame Eingabelogik) */
 export const isCo = (g: Game) => g.type === 'c121' || g.type === 'c170';
 export function x01Cur(g: Game): { pid: string; rest: number; leg: number; dout: boolean; target?: number } {
@@ -130,6 +158,7 @@ function x01Summary(g: Game): Record<string, X01Summary> {
     if (v.score === 180) s.n180++; else if (v.score >= 140) s.n140++; else if (v.score >= 100) s.n100++;
     legVisits.set(k, n + 1);
     legDarts.set(k, (legDarts.get(k) ?? 0) + v.dartsThrown);
+    if (v.finish && v.dartsThrown === 0) { s.legsW++; continue; }   // Leg durch Ausbullen gewonnen
     if (v.finish) {
       s.coH++; s.legsW++;
       s.hi = Math.max(s.hi, v.restBefore ?? 0);

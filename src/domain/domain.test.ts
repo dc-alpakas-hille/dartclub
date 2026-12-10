@@ -301,3 +301,46 @@ describe('Teilnehmer nachtragen', () => {
     expect('t' in r && r.t.cfg.pairs!.x).toBe('y');
   });
 });
+
+import { doubleRange, x01BullDue, x01BullVisit } from './engine';
+describe('Ausbullen und Doppelversuche', () => {
+  it('nach 51 Darts je Spieler wird ausgebullt, das Leg zählt ohne Checkout', () => {
+    const g: Game = { id: 'b', type: 'x01', cfg: { start: 2001, legs: 2, dout: true, bull51: true }, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'visit' };
+    for (let i = 0; i < 17; i++) { g.visits.push(vt(g, 20)); if (i < 16) g.visits.push(vt(g, 20)); }
+    expect(x01BullDue(g)).toBe(false);          // b hat erst 48 Darts
+    g.visits.push(vt(g, 20));
+    expect(x01BullDue(g)).toBe(true);
+    g.visits.push(x01BullVisit(g, 'b'));
+    expect(x01State(g).players.b.legs).toBe(1);
+    expect(x01BullDue(g)).toBe(false);
+    expect(summarize(g).b).toMatchObject({ coH: 0, legsW: 1, hi: 0 });
+  });
+  it('bietet nur plausible Darts aufs Doppel an', () => {
+    expect(doubleRange(40, true, 1)).toEqual([1, 1]);
+    expect(doubleRange(40, true, 3)).toEqual([1, 3]);
+    expect(doubleRange(100, true, 2)).toEqual([1, 1]);
+    expect(doubleRange(100, true, 3)).toEqual([1, 2]);
+    expect(doubleRange(170, true, 3)).toEqual([1, 1]);
+    expect(doubleRange(81, false)).toEqual([0, 2]);
+    expect(doubleRange(32, false)).toEqual([0, 3]);
+  });
+});
+
+describe('Turnier: zurückziehen und ersetzen', () => {
+  const base = () => ({ id: 't', name: 'T', date: '2026-12-10', entrants: ['a', 'b', 'c', 'd'], cfg: { fmt: 'liga', groups: 1, adv: 1, bo: { grp: 3, r: 3, qf: 3, sf: 3, f: 3 }, start: 501, dout: true, boards: 1, seed: 'avg' } }) as any;
+  it('alle Spiele eines Zurückgezogenen zählen 0:2, auch gespielte', () => {
+    const t = base(), pre = derive(t, new Map());
+    const m = pre.matches.find(x => (x.a === 'a' && x.b === 'b') || (x.a === 'b' && x.b === 'a'))!;
+    const res = new Map([[m.key, { key: m.key, pa: 'a', pb: 'b', la: 2, lb: 0, board: null } as any]]);
+    t.cfg.withdrawn = ['a'];
+    const v = derive(t, res);
+    const aM = v.matches.filter(x => x.a === 'a' || x.b === 'a');
+    expect(aM.every(x => x.wo && x.win !== 'a' && Math.max(x.la!, x.lb!) === 2 && Math.min(x.la!, x.lb!) === 0)).toBe(true);
+  });
+  it('Ergebnis in umgekehrter Reihenfolge (nach Ausbullen) bleibt gültig', () => {
+    const t = base(), pre = derive(t, new Map()), m = pre.matches[0];
+    const v = derive(t, new Map([[m.key, { key: m.key, pa: m.b, pb: m.a, la: 2, lb: 1, board: null } as any]]));
+    const x = v.matches.find(y => y.key === m.key)!;
+    expect(x.win).toBe(m.b); expect(x.la).toBe(1); expect(x.lb).toBe(2);
+  });
+});

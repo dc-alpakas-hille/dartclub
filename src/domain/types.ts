@@ -4,7 +4,8 @@ export type InputMode = 'visit' | 'darts';
 /** Ein Dart in Kurzschreibweise: S20, D16, T19, S25 (Single Bull), D25 (Bull), M (daneben). */
 export type Dart = string;
 
-export interface X01Cfg { start: number; legs: number; dout: boolean }
+/** bull51: nach 51 Darts je Spieler ohne Check wird das Leg ausgebullt */
+export interface X01Cfg { start: number; legs: number; dout: boolean; bull51?: boolean }
 export interface CriCfg { rounds: number }
 export interface AtcCfg { v: 'S' | 'D' | 'T' }
 export type BobCfg = Record<string, never>;
@@ -41,7 +42,8 @@ export interface Game {
   visits: Visit[];
   startedAt: string;
   inputMode: InputMode;
-  tournament?: { id: string; matchKey: string };
+  /** slots = Turnier-Teilnehmerplätze in Spielreihenfolge (bei Ersatzspielern ≠ pids) */
+  tournament?: { id: string; matchKey: string; slots?: [string, string] };
   /** false = Spiel wird gespeichert, fließt aber nicht in die Statistik ein (z. B. Spaß zu Hause) */
   stats?: boolean;
   /** Anzeigenamen je Seite, z. B. Doppel "Anna & Ben" (Schlüssel = pid) */

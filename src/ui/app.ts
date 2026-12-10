@@ -13,6 +13,7 @@ import { termineView } from './views/termine';
 import { trainingView } from './views/training';
 import { turniereView } from './views/turniere';
 import { liveView } from './views/live';
+import { applyTheme } from './theme';
 
 const TABS: [string, string][] = [['termine', 'Termine'], ['training', 'Training'], ['turniere', 'Turniere'], ['live', 'Live'], ['ligen', 'Ligen'], ['statistik', 'Statistik'], ['kader', 'Kader']];
 const VIEWS: Record<string, () => unknown> = {
@@ -35,6 +36,7 @@ function shell() {
   else if (m?.mustChange) body = changePinView(undefined, boot);
   else body = VIEWS[v]();
   // Spielansicht am Handy: kompakter, damit Anzeige und Tastenfeld ohne Scrollen passen
+  applyTheme();
   document.documentElement.classList.toggle('ingame', loggedIn && v === 'training' && !!S.cur && !U.result);
   return html`<header class="top"><div class="wrap">
       <div class="brand">${logo}<div><h1>DC Alpakas Hille</h1><span>Vereins-App</span></div></div>

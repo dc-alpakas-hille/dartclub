@@ -3,7 +3,7 @@ import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
   AT, CT, c80State, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
-  x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
+  doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../../data/store';
@@ -15,6 +15,7 @@ const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
+import { x01Report } from './report';
 
 export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80' };
 const GD: Record<GameType, string> = {
@@ -34,8 +35,8 @@ export const inputMode = (): InputMode => { try { return (localStorage.getItem(M
 export const setInputMode = (m: InputMode) => { try { localStorage.setItem(MODE_KEY, m); } catch { /* egal */ } };
 
 const T = () => (U.tr ??= {
-  gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1, stats: true,
-  cfg: { x01: { start: 501, legs: 1, dout: true }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {}, hs: { rounds: 20 }, c121: { attempts: 20, safe: true }, c170: { attempts: 20 }, c80: { rounds: 10 } } as Record<GameType, any>,
+  gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1, stats: true, restMode: false,
+  cfg: { x01: { start: 501, legs: 1, dout: true, bull51: false }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {}, hs: { rounds: 20 }, c121: { attempts: 20, safe: true }, c170: { attempts: 20 }, c80: { rounds: 10 } } as Record<GameType, any>,
 });
 
 // ------------------------------------------------------------------ Spielablauf
@@ -68,6 +69,16 @@ function push(g: Game, v: Visit) {
     else toast(`${one}${v.target} bleibt stehen${v.bust ? ' (überworfen)' : ''}`);
   }
   afterVisit(g);
+  if (S.cur === g && x01BullDue(g)) void bullOff(g);
+}
+
+/** 51 Darts je Spieler ohne Check: das Leg wird ausgebullt */
+async function bullOff(g: Game) {
+  const w = await choose('51 Darts – Ausbullen!', 'Niemand hat nach 51 Darts gecheckt. Wer hat das Ausbullen gewonnen und damit das Leg?',
+    g.pids.map(p => ({ v: p, l: pname(p) })), true);
+  if (!w) { toast('Ausbullen offen – nach der nächsten Aufnahme wird erneut gefragt'); return; }
+  if (S.cur !== g || !x01BullDue(g)) return;
+  push(g, x01BullVisit(g, w));
 }
 
 /** Rückgängig: entfernt immer den zuletzt eingegebenen Dart bzw. die letzte Aufnahme */
@@ -91,16 +102,24 @@ async function x01Total(g: Game, score: number) {
     if (u === null) return;
     used = u;
     if (chk.askDouble) {
-      const d = await choose('Darts aufs Doppel', `Wie viele dieser ${used} Darts gingen aufs Doppel (mit dem Treffer)?`,
-        [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n > used })), true);
+      // nur mögliche Werte anbieten; ist es eindeutig (z. B. Rest 40 mit 1 Dart), gar nicht erst fragen
+      const [lo, hi] = doubleRange(r, true, used);
+      if (lo === hi) dd = lo;
+      else {
+        const d = await choose('Darts aufs Doppel', `Wie viele dieser ${used} Darts gingen aufs Doppel (mit dem Treffer)?`,
+          [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n < lo || n > hi })), true);
+        if (d === null) return;
+        dd = d;
+      }
+    }
+  } else if (chk.askDouble) {
+    const [, hi] = doubleRange(r, false);
+    if (hi > 0) {
+      const d = await choose(`${chk.kind === 'bust' ? 'Überworfen. ' : ''}Darts aufs Doppel?`, `Du standest auf ${r}. Wie viele Darts gingen aufs Doppel?`,
+        [0, 1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n > hi })), true);
       if (d === null) return;
       dd = d;
     }
-  } else if (chk.askDouble) {
-    const d = await choose(`${chk.kind === 'bust' ? 'Überworfen. ' : ''}Darts aufs Doppel?`, `Du standest auf ${r}. Wie viele Darts gingen aufs Doppel?`,
-      [0, 1, 2, 3].map(n => ({ v: n, l: String(n) })), true);
-    if (d === null) return;
-    dd = d;
   }
   T().inp = '';
   push(g, x01VisitFromTotal(g, score, used, dd));
@@ -146,7 +165,8 @@ function setupView() {
   const opts: Record<GameType, TemplateResult> = {
     x01: html`<div><label>Startpunkte</label>${seg('start', [[301, '301'], [501, '501'], [701, '701'], [1001, '1001'], [1501, '1501'], [2001, '2001']])}</div>
       <div><label>Legs zum Sieg</label>${seg('legs', [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [7, '7'], [9, '9'], [11, '11'], [13, '13']])}</div>
-      <div><label>Finish</label>${seg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>`,
+      <div><label>Finish</label>${seg('dout', [[true, 'Double Out'], [false, 'Single Out']])}</div>
+      <div><label>Nach 51 Darts ohne Check</label>${seg('bull51', [[false, 'Weiterspielen'], [true, 'Ausbullen']])}</div>`,
     cri: html`<div><label>Rundenlimit</label>${seg('rounds', [[10, '10'], [20, '20'], [99, 'ohne']])}</div>`,
     atc: html`<div><label>Zielfelder</label>${seg('v', [['S', 'Ganzes Segment'], ['D', 'Nur Doppel'], ['T', 'Nur Triple']])}</div>`,
     bob: html`<p class="mut small">Feste Regeln: D1 bis D20, dann Bull.</p>`,
@@ -233,29 +253,39 @@ function x01Input(g: Game) {
     return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Dart ${Math.min(3, buf.length + 1)} von 3</div>
       ${slots(buf)}<div class="adsum">${buf.length ? `Aufnahme ${e.sum} · Rest ${e.rest}` : 'Ersten Dart antippen'}</div>${dartsPad(g)}</div>`;
   }
+  const rest = x01Cur(g).rest, canCheck = x01CheckTotal(g, rest).kind === 'finish';
   const key = (v: string) => {
     if (v === 'b') t.inp = t.inp.slice(0, -1);
-    else if (v === 'ok') return x01Total(g, Number(t.inp || 0));
+    else if (v === 'ok') {
+      // Rest-Modus: eingegeben wird, was danach noch steht (120 übrig, 80 geworfen → 40 eingeben)
+      if (t.restMode) {
+        if (t.inp === '') return toast('Bitte den Rest eingeben');
+        const left = Number(t.inp);
+        if (left > rest) return toast(`Der Rest kann nicht größer als ${rest} sein`);
+        return x01Total(g, rest - left);
+      }
+      return x01Total(g, Number(t.inp || 0));
+    }
     else if (t.inp.length < 3) t.inp = (t.inp + v).replace(/^0+(?=\d)/, '');
     rerender();
   };
   U.keyHandler = key;
   // Rest ist in einer Aufnahme checkbar → ein Tipp auf "Check" trägt genau den Rest ein, danach nur noch die Rückfragen
-  const rest = x01Cur(g).rest, canCheck = x01CheckTotal(g, rest).kind === 'finish';
-  return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Punkte dieser Aufnahme</div>
+  return html`<div class="card inp"><div class="inphead"><span class="mut small">${pname(cp)} wirft · ${t.restMode ? `Rest nach der Aufnahme (steht auf ${rest})` : 'Punkte dieser Aufnahme'}</span>
+      <span class="seg mini"><button class=${t.restMode ? '' : 'on'} @click=${() => { t.restMode = false; t.inp = ''; rerender(); }}>Punkte</button><button class=${t.restMode ? 'on' : ''} @click=${() => { t.restMode = true; t.inp = ''; rerender(); }}>Rest</button></span></div>
     <div class="disprow ${canCheck ? 'has' : ''}">${canCheck ? html`<button class="checkbtn" @click=${() => { t.inp = ''; x01Total(g, rest); }}>✓ Check ${rest}</button>` : nothing}
-      <div class="disp">${t.inp || html`<span class="mut">0</span>`}</div></div>
+      <div class="disp ${t.restMode ? 'restm' : ''}">${t.inp || html`<span class="mut">${t.restMode ? 'Rest' : '0'}</span>`}</div></div>
     <div class="quick">${[26, 41, 45, 60, 81, 85, 100, 121, 140, 180].map(n => html`<button @click=${() => x01Total(g, n)}>${n}</button>`)}</div>
     <div class="kp">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => html`<button @click=${() => key(String(n))}>${n}</button>`)}
       <button aria-label="Löschen" @click=${() => key('b')}>⌫</button><button @click=${() => key('0')}>0</button><button class="ok" @click=${() => key('ok')}>OK</button></div>
-    <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte.</p></div>`;
+    <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte. Mit „Rest“ gibst du statt der Punkte ein, was danach noch übrig ist.</p></div>`;
 }
 
 /** Die letzten Aufnahmen eines Spielers im laufenden Leg, neueste zuerst (überworfen = durchgestrichen) */
 function lastScores(g: Game, pid: string, leg?: number, n = 5) {
   const vs = g.visits.filter(v => v.playerId === pid && (leg === undefined || v.leg === leg)).slice(-n).reverse();
   if (!vs.length) return html`<div class="last"><span class="mut">noch keine Aufnahme</span></div>`;
-  return html`<div class="last">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.score}</span>`)}</div>`;
+  return html`<div class="last">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.finish && !v.dartsThrown ? 'Bull' : v.score}</span>`)}</div>`;
 }
 
 function gameView(g: Game) {
@@ -274,7 +304,7 @@ function gameView(g: Game) {
     sb = html`<div class="sb">${g.pids.map((p, i) => {
       const x = s.players[p], isCur = i === s.turn, rest = isCur && live ? live.rest : x.rest;
       const left = isCur ? 3 - buf.length : 3, r0 = c.dout ? checkoutRoute(rest) : null, ro = r0 && r0.length <= left ? r0 : null;
-      return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${'●'.repeat(x.legs)}${'○'.repeat(Math.max(0, c.legs - x.legs))}</span></div>
+      return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span>${c.legs > 1 ? html`<span class="legsn" title="gewonnene Legs (${c.legs} zum Sieg)"><small>Legs</small><b>${x.legs}</b></span>` : nothing}</div>
         <div class="big">${rest}</div><div class="co">${ro ? ro.join(' · ') : ''}</div>
         <div class="avgs"><span><small>Ø Leg</small><b>${fmt(la[p][s.leg] ?? NaN)}</b></span><span><small>Ø Spiel</small><b>${fmt((sum[p] as X01Summary).darts ? ((sum[p] as X01Summary).pts / (sum[p] as X01Summary).darts) * 3 : NaN)}</b></span></div>
         ${lastScores(g, p, s.leg)}
@@ -352,25 +382,13 @@ async function abort(g: Game) {
   setCur(null);
 }
 
-/** X01: 3-Dart-Ø je Leg und Spieler, Gewinner des Legs hervorgehoben */
-function legTable(g: Game) {
-  const la = x01LegAvgs(g), n = Math.max(...g.pids.map(p => la[p].length)), sum = summarize(g);
-  if (n < 1) return nothing;
-  const legWin = (i: number) => g.visits.find(v => v.leg === i && v.finish)?.playerId;
-  return html`<div class="card" style="margin-top:12px"><h3>Average je Leg</h3><div class="lgwrap" style="max-height:none"><table class="t lt">
-    <thead><tr><th>Spieler</th>${Array.from({ length: n }, (_, i) => html`<th class="r">Leg ${i + 1}</th>`)}<th class="r">Spiel</th></tr></thead>
-    <tbody>${g.pids.map(p => { const x = sum[p] as X01Summary; return html`<tr><td>${pname(p)}</td>${Array.from({ length: n }, (_, i) =>
-      html`<td class="r ${legWin(i) === p ? 'lw' : ''}">${Number.isFinite(la[p][i]) ? fmt(la[p][i]) : '–'}</td>`)}<td class="r"><b>${fmt(x.darts ? (x.pts / x.darts) * 3 : NaN)}</b></td></tr>`; })}</tbody></table></div>
-    <p class="mut small">Fett umrandet: Leg gewonnen.</p></div>`;
-}
-
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
   const sum = summarize(g);
   const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Aufnahmen', 'Ø Aufn./Zahl', 'Im 1. Versuch'] };
   const cells = (s: any, pid: string) => {
     if (g.type === 'x01') {
-      const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish).map(v => v.restBefore ?? v.score);
+      const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish && v.dartsThrown > 0).map(v => v.restBefore ?? v.score);
       const n80 = vs.filter(v => !v.bust && v.score >= 80 && v.score < 100).length;
       return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), String(x.n180), String(x.n140), String(x.n100), String(n80),
         x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', fins.length ? fmt(fins.reduce((a, b) => a + b, 0) / fins.length, 1) : '–',
@@ -387,7 +405,7 @@ function resultView() {
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : 'in der Statistik gespeichert'}</span></div>
     <div class="card" style="overflow-x:auto"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
     <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p], p).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
-    ${g.type === 'x01' ? legTable(g) : nothing}
+    ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, [...g.pids.slice(1), g.pids[0]], undefined, g.stats !== false)}>Nochmal</button>`}

@@ -1,11 +1,11 @@
 import { html, nothing } from 'lit-html';
 import {
-  autoCfg, boForSize, derive, freeBoard, planInfo, readyMatches, roundName, suggestBo, table, withEntrant,
+  autoCfg, boForSize, derive, occ, freeBoard, planInfo, readyMatches, roundName, suggestBo, table, withEntrant,
   type TMatch, type TourCfg, type Tournament,
 } from '../../domain/tournament';
 import { avg3, type Rec } from '../../domain/stats';
 import {
-  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourRegister,
+  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourRegister, tourRoster,
 } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util';
 import { U, choose, confirm, rerender, toast } from '../core';
@@ -25,8 +25,13 @@ function avg90(pid: string) {
 }
 
 /** Teilnehmername: im Doppel "Anna & Ben" */
-const en = (t: Tournament, id: string | null | undefined) => (id && t.cfg.pairs?.[id] ? `${pname(id)} & ${pname(t.cfg.pairs[id])}` : pname(id));
-const enames = (t: Tournament, ids: string[]) => (t.cfg.pairs ? Object.fromEntries(ids.map(i => [i, en(t, i)])) : undefined);
+/** Name eines Teilnehmerplatzes: aktueller Spieler (Ersatz berücksichtigt), im Doppel beide, zurückgezogene markiert */
+const en = (t: Tournament, id: string | null | undefined) => {
+  if (!id) return pname(id);
+  const c = t.cfg, partner = c.pairs?.[id];
+  const base = partner ? `${pname(occ(c, id))} & ${pname(occ(c, partner))}` : pname(occ(c, id));
+  return c.withdrawn?.includes(id) ? `${base} (zurückgezogen)` : base;
+};
 
 function seeded(ids: string[], mode: TourCfg['seed'], pairs?: Record<string, string>) {
   const a = [...ids], sc = (x: string) => (pairs?.[x] ? (avg90(x) + avg90(pairs[x])) / 2 : avg90(x));
@@ -145,6 +150,34 @@ function openView(t: Tournament) {
     ${isAdmin() ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Das Turnier und die Anmeldungen werden entfernt.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
+/** Laufendes Turnier: Teilnehmer zurückziehen (alle Spiele 0:x) oder Spieler ersetzen (Ergebnisse bleiben am Platz) */
+function rosterSection(t: Tournament) {
+  const c = t.cfg, wd = c.withdrawn ?? [], subs = c.subs ?? {};
+  const inside = new Set([...t.entrants, ...Object.values(c.pairs ?? {}), ...Object.values(subs)]);
+  const replace = async (slot: string) => {
+    let who = slot;
+    if (c.pairs?.[slot]) {
+      const w = await choose('Wen ersetzen?', en(t, slot), [{ v: slot, l: pname(occ(c, slot)) }, { v: c.pairs[slot], l: pname(occ(c, c.pairs[slot])) }], true);
+      if (!w) return; who = w;
+    }
+    const cur = occ(c, who);
+    const opts = active().filter(p => !inside.has(p.id)).map(p => ({ v: p.id, l: p.name + (p.kind === 'gast' ? ' (Gast)' : '') }));
+    const v = await choose(`Ersatz für ${pname(cur)}`, 'Bisherige Ergebnisse bleiben stehen. Ab jetzt spielt der neue Spieler auf diesem Platz, mit eigener Statistik.', [...opts, { v: '+gast', l: '+ Gast' }], true);
+    const nid = v === '+gast' ? await addGuest() : v;
+    if (!nid) return;
+    try { await tourRoster(t, wd, { ...subs, [cur]: nid }); toast(`${pname(nid)} spielt für ${pname(cur)}`); rerender(); } catch (e) { toast((e as Error).message); }
+  };
+  const withdraw = async (slot: string, on: boolean) => {
+    if (on && !await confirm(`${en(t, slot)} zurückziehen?`, 'Alle Spiele dieses Teilnehmers werden 0:x verloren gewertet, auch schon gespielte. Offene Spiele gegen ihn gewinnt der Gegner kampflos (w.o.). Die Statistik der gespielten Spiele bleibt beim Spieler.', 'Zurückziehen', true)) return;
+    try { await tourRoster(t, on ? [...wd, slot] : wd.filter(x => x !== slot), subs); toast(on ? 'Zurückgezogen' : 'Wieder im Turnier'); rerender(); } catch (e) { toast((e as Error).message); }
+  };
+  return html`<details class="card ts roster"><summary><b>Teilnehmer verwalten</b> <span class="mut small">· zurückziehen oder ersetzen</span></summary>
+    ${t.entrants.map(slot => html`<div class="prow"><span class=${wd.includes(slot) ? 'mut' : ''}>${en(t, slot)}${Object.keys(subs).some(k => k === slot || k === c.pairs?.[slot]) ? html` <span class="mut small">(Ersatz)</span>` : nothing}</span>
+      <span class="rs">${wd.includes(slot) ? html`<button @click=${() => withdraw(slot, false)}>Zurücknehmen</button>`
+        : html`<button @click=${() => replace(slot)}>Ersetzen</button><button class="lnk dang" @click=${() => withdraw(slot, true)}>Zurückziehen</button>`}</span></div>`)}
+  </details>`;
+}
+
 /** Laufendes Turnier: Spieler nachtragen (im Doppel ein ganzes Team) */
 async function addLate(t: Tournament) {
   const res = new Map(Object.entries(S.results[t.id] ?? {}));
@@ -182,10 +215,17 @@ function detailView(t: Tournament) {
   if (t.status === 'open') return openView(t);
   const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {}))), ready = readyMatches(v), fb = freeBoard(v, t.cfg.boards);
   const stn = (m: TMatch) => m.stage === 'g' ? (t.cfg.fmt === 'liga' ? 'Liga' : 'Gruppe ' + 'ABCDEFGH'[m.g!]) : roundName(m.size!);
-  const play = (m: TMatch) => {
+  const play = async (m: TMatch) => {
     if (S.cur) return toast('Auf diesem Gerät läuft schon ein Spiel');
+    // Ausbullen: wer gewinnt, wirft das erste Leg an (danach abwechselnd)
+    const first = await choose('Ausbullen', `${en(t, m.a)} gegen ${en(t, m.b)}: Wer hat das Ausbullen gewonnen und beginnt?`,
+      [{ v: m.a!, l: en(t, m.a) }, { v: m.b!, l: en(t, m.b) }], true);
+    if (!first) return;
+    const slots: [string, string] = first === m.a ? [m.a!, m.b!] : [m.b!, m.a!];
+    const pids = slots.map(s => occ(t.cfg, s));
     if (!m.board && fb) callBoard(t.id, m.key, fb, m.a!, m.b!);
-    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout }, [m.a!, m.b!], { id: t.id, matchKey: m.key }, t.cfg.stats !== false && !t.cfg.pairs, enames(t, [m.a!, m.b!]));
+    startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout, bull51: true }, pids, { id: t.id, matchKey: m.key, slots },
+      t.cfg.stats !== false && !t.cfg.pairs, Object.fromEntries(slots.map((s, i) => [pids[i], en(t, s)])));
     location.hash = 'training';
   };
   const row = (m: TMatch) => { const lv = S.live.find(l => l.tournamentId === t.id && l.matchKey === m.key); return html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${en(t, m.a)}</b> gegen <b>${en(t, m.b)}</b>
@@ -212,17 +252,18 @@ function detailView(t: Tournament) {
     ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCDEFGH'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
       <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
-      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}` : '–'}</b></div>`)}</details></section>`)}</div>
+      <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}${m.wo ? ' w.o.' : ''}` : '–'}</b></div>`)}</details></section>`)}</div>
       ${v.lucky?.length ? html`<p class="mut small">Hervorgehoben: weiter in die K.-o.-Runde. ↗ = rückt als bester Nächstplatzierter nach, damit das ${v.koSize === 16 ? 'Achtelfinale' : v.koSize === 8 ? 'Viertelfinale' : 'Halbfinale'} voll wird${v.matches.some(m => m.stage === 'g' && !m.win) ? ' (Stand jetzt, noch nicht alle Gruppenspiele gespielt)' : ''}.</p>` : nothing}` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {
       const ms = ko.filter(m => m.r === r).sort((a, b) => a.i - b.i);
       return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''}">
-        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? en(t, m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}</b></div>`)}</div>`)}</div></div>`;
+        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? en(t, m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}${m.wo && m.win !== m[s] ? html` <small class="mut">w.o.</small>` : ''}</b></div>`)}</div>`)}</div></div>`;
     })}</div></section>` : t.cfg.fmt === 'grp' ? html`<p class="mut small">Die K.-o.-Runde wird automatisch ausgelost, sobald alle Gruppenspiele gespielt sind: Gruppensieger gegen Zweite einer anderen Gruppe.</p>` : nothing}
     <section class="card ts"><h3>Turnierstatistik</h3>
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
-        <tbody>${rows.map(([p, a]) => html`<tr><td>${en(t, p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
+        <tbody>${rows.map(([p, a]) => html`<tr><td>${t.cfg.pairs ? en(t, p) : pname(p)}</td><td class="r">${fmt((a.pts / a.darts) * 3)}</td><td class="r">${a.hi || '–'}</td><td class="r">${a.n180}</td></tr>`)}</tbody></table>` : nothing}
       <p class="mut small">Enthält nur Spiele, die in der App gezählt wurden. ${t.cfg.pairs ? 'Doppel: ausgewertet je Team, nicht in der persönlichen Statistik.' : t.cfg.stats === false ? 'Spaßturnier: Sie zählen nicht in die persönliche Statistik.' : 'Sie zählen auch in die persönliche Statistik.'}</p></section>
+    ${v.done ? nothing : rosterSection(t)}
     ${v.done ? nothing : html`<p><button @click=${() => addLate(t)}>+ ${t.cfg.pairs ? 'Team' : 'Spieler'} nachtragen</button> <span class="mut small">${t.cfg.fmt === 'ko' ? 'im K.-o.-System nur auf ein freies Freilos' : 'bis die K.-o.-Runde beginnt'}</span></p>`}
     ${canDelete ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Turnierbaum und Ergebnisse werden entfernt. Gezählte Spiele bleiben in der persönlichen Statistik.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }

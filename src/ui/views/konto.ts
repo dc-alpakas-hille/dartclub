@@ -3,6 +3,7 @@ import { logout, registerDevice } from '../../data/auth';
 import { S, flush, isAdmin, isDevice, me, setPin } from '../../data/store';
 import { confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
+import { setTheme, theme, type Theme } from '../theme';
 
 export function kontoView(onSessionChange: () => void) {
   const m = me(), mode = inputMode();
@@ -25,6 +26,9 @@ export function kontoView(onSessionChange: () => void) {
   return html`<div class="head"><h2>${m ? m.name : S.who?.device ?? 'Konto'}</h2>
       <span class="mut small">${isDevice() ? 'Vereinsgerät' : isAdmin() ? 'Admin' : m?.kind === 'liga' ? 'Ligaspieler' : 'Vereinsmitglied'}</span></div>
     <section class="card opt">
+      <div><label>Darstellung auf diesem Gerät</label><div class="seg sel">${([['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']] as [Theme, string][]).map(([v, l]) =>
+        html`<button class=${theme() === v ? 'on' : ''} @click=${() => { setTheme(v); rerender(); }}>${l}</button>`)}</div>
+        <p class="mut small">Automatisch folgt der Einstellung des Geräts. Vereinsgeräte (Tablets) sind ab Werk dunkel.</p></div>
       <div><label>Eingabe beim Zählen</label><div class="seg sel">
         <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt (60)</button>
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln (T20)</button></div>

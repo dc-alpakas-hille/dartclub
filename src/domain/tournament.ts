@@ -17,6 +17,17 @@ export interface TourCfg {
   pairs?: Record<string, string>;
   /** Gruppenspiele heißen nach dem Spielerpaar statt nach der Position (ab einem nachgetragenen Teilnehmer) */
   pk?: boolean;
+  /** Zurückgezogene Teilnehmer (Platz-ID): alle ihre Spiele zählen als 0:x verloren */
+  withdrawn?: string[];
+  /** Ersatzspieler: ursprünglicher Spieler → neuer Spieler (Ergebnisse bleiben am Platz, Statistik beim jeweiligen Spieler) */
+  subs?: Record<string, string>;
+}
+
+/** Wer spielt aktuell auf diesem Platz? (Ersatz-Kette auflösen) */
+export function occ(c: TourCfg, id: string): string {
+  let x = id;
+  for (let i = 0; i < 10 && c.subs?.[x]; i++) x = c.subs[x];
+  return x;
 }
 /** status open = Anmeldung läuft, running = ausgelost; kind weekly = automatisches Mittwochsturnier */
 export interface Tournament { id: string; name: string; date: string; cfg: TourCfg; entrants: string[]; createdBy?: string | null; status?: 'open' | 'running'; kind?: string | null }
@@ -26,6 +37,8 @@ export interface TMatch {
   key: string; stage: 'g' | 'k'; g?: number; r: number; i: number; size?: number;
   a: string | null; b: string | null; la: number | null; lb: number | null;
   win: string | null; bye?: boolean; board: number | null; bo: number;
+  /** kampflos gewertet, weil ein Teilnehmer zurückgezogen hat */
+  wo?: boolean;
 }
 export interface TableRow { p: string; sp: number; w: number; lf: number; la: number }
 /** lucky = über die Bestenliste der Nächstplatzierten nachgerückt (z. B. beste Gruppendritte) – vor Ende der Gruppenphase vorläufig */
@@ -120,12 +133,23 @@ function avoidSameGroup(slots: (string | null)[], grp: Map<string, number>) {
 
 export function derive(t: Tournament, results: Map<string, TourResult>): TourView {
   const c = t.cfg, matches: TMatch[] = [];
-  const res = (key: string, a: string | null, b: string | null): Pick<TMatch, 'la' | 'lb' | 'win' | 'board'> => {
+  // Zurückgezogen: jedes Spiel (auch schon gespielte) zählt als 0:x verloren
+  const wd = new Set(c.withdrawn ?? []);
+  type Res = Pick<TMatch, 'la' | 'lb' | 'win' | 'board' | 'wo'>;
+  const walkover = (a: string | null, b: string | null, bo: number): Res | null => {
+    if (!a || !b || (!wd.has(a) && !wd.has(b))) return null;
+    const need = Math.ceil(bo / 2), aw = wd.has(b) && !wd.has(a);
+    return { la: aw ? need : 0, lb: aw ? 0 : need, win: aw ? a : b, board: null, wo: true };
+  };
+  const res = (key: string, a: string | null, b: string | null, bo: number): Res => {
+    const w = walkover(a, b, bo);
+    if (w) return w;
     const r = results.get(key);
     if (!r) return { la: null, lb: null, win: null, board: null };
-    // Ergebnis nur gültig, wenn es zu genau diesen Spielern gehört
-    if (r.la != null && r.lb != null && a && b && (!r.pa || (r.pa === a && r.pb === b))) {
-      return { la: r.la, lb: r.lb, win: r.la > r.lb ? a : b, board: null };
+    // Ergebnis nur gültig, wenn es zu genau diesen Plätzen gehört (Reihenfolge egal, z. B. nach dem Ausbullen)
+    if (r.la != null && r.lb != null && a && b) {
+      if (!r.pa || (r.pa === a && r.pb === b)) return { la: r.la, lb: r.lb, win: r.la > r.lb ? a : b, board: null };
+      if (r.pa === b && r.pb === a) return { la: r.lb, lb: r.la, win: r.lb > r.la ? a : b, board: null };
     }
     return { la: null, lb: null, win: null, board: r.board };
   };
@@ -139,7 +163,9 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
     const k = pairKey(r.pa, r.pb), o = byPair.get(k);
     if (!o || (o.la == null && r.la != null)) byPair.set(k, r);
   }
-  const gres = (key: string, a: string, b: string): Pick<TMatch, 'la' | 'lb' | 'win' | 'board'> => {
+  const gres = (key: string, a: string, b: string): Res => {
+    const w = walkover(a, b, c.bo.grp);
+    if (w) return w;
     const own = results.get(key), pk = pairKey(a, b);
     const cands = [own && (!own.pa || pairKey(own.pa, own.pb!) === pk) ? own : undefined, byPair.get(pk)].filter((x): x is TourResult => !!x);
     const r = cands.find(x => x.la != null && x.lb != null) ?? cands[0];
@@ -194,7 +220,7 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
         else { a = prev[2 * i].win; b = prev[2 * i + 1].win; }
         const m: TMatch = { key, stage: 'k', r, i, size: msize, a, b, bo, la: null, lb: null, win: null, board: null };
         if (r === 0 && (!a || !b)) { m.win = a || b; m.bye = true; }
-        else Object.assign(m, res(key, a, b));
+        else Object.assign(m, res(key, a, b, bo));
         cur.push(m);
       }
       matches.push(...cur);

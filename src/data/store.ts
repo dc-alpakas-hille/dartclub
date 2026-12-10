@@ -37,6 +37,7 @@ export interface State {
   sync: Record<string, any> | null;
   cur: Game | null;
   live: LiveGame[];                                 // laufende Spiele aller Geräte
+  liveErr?: string | null;                          // letzter Fehler beim Senden des eigenen Live-Stands
   online: boolean; pending: number; loadedAt: string | null;
 }
 
@@ -209,11 +210,13 @@ function liveTick() {
   liveTimer = setTimeout(() => {
     if (!navigator.onLine) return;
     const prev = liveId;
-    if (prev && prev !== g?.id) void sb.rpc('live_end', { p_id: prev });
+    // Achtung: supabase-js schickt eine Anfrage erst ab, wenn ihr Ergebnis abgeholt wird (then)
+    const fire = (q: PromiseLike<{ error: unknown }>) => q.then(r => { S.liveErr = r.error ? String((r.error as any).message ?? r.error) : null; }, e => { S.liveErr = String(e); });
+    if (prev && prev !== g?.id) fire(sb.rpc('live_end', { p_id: prev }));
     liveId = g?.id ?? null;
     if (!g) return;
     const state = { id: g.id, type: g.type, cfg: g.cfg, pids: g.pids, names: g.names, visits: g.visits, buf: g.buf ?? [], startedAt: g.startedAt, inputMode: g.inputMode, tournament: g.tournament, stats: g.stats };
-    void sb.rpc('live_put', { p: { id: g.id, tournament_id: g.tournament?.id ?? '', match_key: g.tournament?.matchKey ?? null, type: g.type, state, started_at: g.startedAt } });
+    fire(sb.rpc('live_put', { p: { id: g.id, tournament_id: g.tournament?.id ?? '', match_key: g.tournament?.matchKey ?? null, type: g.type, state, started_at: g.startedAt } }));
   }, 350);
 }
 
@@ -355,10 +358,11 @@ export function finishGame(g: Game, complete: boolean) {
     })),
   };
   if (g.tournament && complete && g.type === 'x01') {
-    const L = legsOf(g), [pa, pb] = g.pids;
-    payload.result = { pa, pb, la: L[pa].legs, lb: L[pb].legs };
+    // Ergebnis gehört zu den Turnierplätzen (bei Ersatzspielern ≠ Spieler im Spiel)
+    const L = legsOf(g), [pa, pb] = g.tournament.slots ?? g.pids, la = L[g.pids[0]].legs, lb = L[g.pids[1]].legs;
+    payload.result = { pa, pb, la, lb };
     const r = (S.results[g.tournament.id] ??= {});
-    r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la: L[pa].legs, lb: L[pb].legs, board: null };
+    r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la, lb, board: null };
   }
   S.games.push({
     id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete, inStats: g.stats !== false,
@@ -396,9 +400,33 @@ export async function tourConfigure(id: string, cfg: TourCfg, entrants: string[]
   emit();
 }
 /** Admin: ein App-Spiel endgültig löschen (verschwindet aus allen Statistiken) */
+/** Ein gespeichertes Spiel komplett laden (Aufnahmen), z. B. für die ausführliche Auswertung */
+export async function loadGameDetail(id: string): Promise<{ g: Game; minutes: number | null }> {
+  const [gm, gp, vs] = await Promise.all([
+    sb.from('games').select('id,type,cfg,started_at,ended_at,tournament_id,match_key').eq('id', id),
+    sb.from('game_players').select('player_id,seat').eq('game_id', id),
+    sb.from('visits').select('seq,player_id,leg,score,darts,darts_thrown,double_darts,bust,finish,rest_before,target').eq('game_id', id).order('seq'),
+  ]);
+  const row = (gm.data ?? [])[0];
+  if (gm.error || !row) throw new Error(gm.error?.message ?? 'Spiel nicht gefunden');
+  const pids = [...(gp.data ?? [])].sort((a, b) => a.seat - b.seat).map(x => x.player_id);
+  const g: Game = {
+    id: row.id, type: row.type, cfg: row.cfg, pids, startedAt: row.started_at, inputMode: 'visit',
+    visits: (vs.data ?? []).sort((a, b) => a.seq - b.seq).map(v => ({ seq: v.seq, playerId: v.player_id, leg: v.leg, score: v.score, darts: v.darts ?? undefined,
+      dartsThrown: v.darts_thrown, doubleDarts: v.double_darts, bust: v.bust, finish: v.finish, restBefore: v.rest_before ?? undefined, target: v.target ?? undefined })),
+  };
+  const minutes = row.ended_at ? Math.max(1, Math.round((Date.parse(row.ended_at) - Date.parse(row.started_at)) / 60000)) : null;
+  return { g, minutes };
+}
 export async function deleteGame(id: string) {
   await online(sb.rpc('delete_game', { p_id: id }));
   S.games = S.games.filter(g => g.id !== id);   // Turnierergebnisse kommen per Realtime neu
+  emit();
+}
+/** Laufendes Turnier: Teilnehmer zurückziehen (alle Spiele 0:x) bzw. Ersatzspieler eintragen */
+export async function tourRoster(t: Tournament, withdrawn: string[], subs: Record<string, string>) {
+  await online(sb.rpc('tour_roster', { p_tour: t.id, p_withdrawn: withdrawn, p_subs: subs }));
+  t.cfg = { ...t.cfg, withdrawn, subs };
   emit();
 }
 export function deleteTournament(id: string) {

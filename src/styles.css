@@ -242,3 +242,31 @@ p.ok{color:var(--g)}
 .liveview .sb{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .lrow .legs{min-width:52px}
 .lucky td:first-child::after{content:" ↗";color:var(--a);font-weight:700}
+
+/* Legs als Zahl auf der Spielerkarte */
+.pc .nm .legsn{display:inline-flex;align-items:baseline;gap:5px}
+.pc .nm .legsn small{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.pc .nm .legsn b{font:800 28px/1 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;color:var(--a);font-variant-numeric:tabular-nums}
+/* Eingabe: Punkte/Rest umschalten */
+.inphead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.seg.mini{gap:0}.seg.mini button{min-height:32px;padding:0 12px;font-size:13px;border-radius:0}
+.seg.mini button:first-child{border-radius:8px 0 0 8px}.seg.mini button:last-child{border-radius:0 8px 8px 0}
+.disp.restm{border:2px dashed var(--ab)}
+/* größere Eingabetasten auf Tablet und PC */
+@media (min-width:700px){
+  .kp{gap:10px}.kp button{min-height:76px;font-size:36px;border-radius:14px}
+  .quick button{min-height:54px;font-size:22px}
+  .inp .disp{font-size:64px;min-height:84px}
+  .checkbtn{font-size:24px}
+}
+@media (max-width:600px){.ingame .pc .nm .legsn b{font-size:22px}.ingame .inphead{margin-bottom:3px}.ingame .seg.mini button{min-height:28px;padding:0 9px}}
+:root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
+/* Ausführliche Spielauswertung */
+.report h4{margin:16px 0 6px;font-size:15px}.report .rtw{overflow-x:auto}
+.rt{min-width:360px}.rt td:first-child{white-space:nowrap;font-weight:600}
+.rt .brk{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;text-decoration-color:var(--ab)}
+.sbd{min-width:360px;font-variant-numeric:tabular-nums}.sbd th,.sbd td{text-align:center}.sbd td.r{text-align:right}
+.sbd th.w{color:var(--a)}.sbd .dc{background:var(--bg);color:var(--mut);font-size:12px;width:48px;text-align:center}
+.sbd .fin{color:var(--g);font-weight:800}.sbd .bust{color:var(--r);text-decoration:line-through}
+.report .seg{margin:6px 0 8px;flex-wrap:wrap}
+.seg.mini{display:inline-flex;flex-wrap:nowrap;flex-shrink:0}.inphead>.mut{min-width:0}

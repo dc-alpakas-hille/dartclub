@@ -1,7 +1,8 @@
 import { html, nothing } from 'lit-html';
 import { METRIC, avg3, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
-import { S, active, deleteGame, isAdmin, player } from '../../data/store';
+import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname } from '../../data/store';
+import { x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
 import { GN } from './training';
@@ -120,7 +121,18 @@ async function delGame(id: string, date: string) {
   try { await deleteGame(id); toast('Spiel gelöscht'); rerender(); } catch (e) { toast((e as Error).message); }
 }
 
+async function openReport(id: string) {
+  try { U.rep = await loadGameDetail(id); U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+}
+
 export function statistikView() {
+  if (U.rep) {
+    const { g, minutes } = U.rep as { g: import('../../domain/types').Game; minutes: number | null };
+    const sum = new Map<string, number>(g.pids.map(p => [p, g.visits.filter(v => v.playerId === p && v.finish).length]));
+    return html`<div class="head"><div><button class="lnk" @click=${() => { U.rep = null; rerender(); }}>← Zurück zur Statistik</button>
+      <h2>${g.pids.map(p => `${pname(p)} ${sum.get(p)}`).join(' : ')}</h2><div class="mut small">${dShort(g.startedAt.slice(0, 10))}</div></div></div>
+      ${x01Report(g, p => pname(p), minutes)}`;
+  }
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
   if (!q.p) return html`<p class="card">Noch keine Spieler.</p>`;
@@ -175,7 +187,7 @@ export function statistikView() {
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
-      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
+      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${x.gameId && t === 'x01' ? html`<button class="lnk" title="Ausführliche Auswertung" @click=${() => openReport(x.gameId!)}>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button>` : html`${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}`}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
         ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${() => delGame(x.gameId!, x.date)}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
       ${l.length > 8 ? html`<button class="lnk" @click=${() => { U.stAll = !U.stAll; rerender(); }}>${U.stAll ? 'Nur die letzten 8 zeigen' : `Alle ${l.length} Einheiten zeigen`}</button>` : nothing}
       ${isAdmin() ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>
