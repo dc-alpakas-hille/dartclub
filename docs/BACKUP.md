@@ -43,7 +43,7 @@ Die Dateien bleiben verschlüsselt. Behalten werden die letzten 120 Sicherungen 
 2. **Ordner auf der Synology:** z. B. gemeinsamer Ordner `Backups`, darin `Dartclub`.
    In diesen Ordner zwei Dateien legen (z. B. per File Station):
    - `synology-backup.sh` (aus diesem Repository, Ordner `scripts`)
-   - `.github-token` mit nur dem Token als Inhalt
+   - `github-token.txt` (oder `.github-token`) mit nur dem Token als Inhalt
 3. **Aufgabe anlegen:** DSM → *Systemsteuerung* → *Aufgabenplaner* → *Erstellen* → *Geplante Aufgabe* → *Benutzerdefiniertes Script*
    - Allgemein: Name `Dartclub Backup`, Benutzer `root`
    - Zeitplan: täglich, 05:00 Uhr

@@ -3,7 +3,7 @@
 # Gedacht für den Synology-Aufgabenplaner (täglich, z. B. 05:00 Uhr), läuft aber auf jedem Linux mit curl.
 #
 # Aufruf:  sh synology-backup.sh /volume1/Backups/Dartclub
-# Im Zielordner muss die Datei .github-token liegen (nur der Token, eine Zeile; Rechte 600).
+# Im Zielordner muss die Datei .github-token oder github-token.txt liegen (nur der Token, eine Zeile; Rechte 600).
 # Token: GitHub → Settings → Developer settings → Fine-grained tokens → nur Repository
 #        dc-alpakas-hille/dartclub, Berechtigung „Actions: Read-only“.
 # Die Dateien bleiben verschlüsselt; öffnen siehe docs/BACKUP.md (gpg + Backup-Passwort).
@@ -12,7 +12,8 @@ set -eu
 REPO="dc-alpakas-hille/dartclub"
 DIR="${1:?Zielordner angeben, z. B. /volume1/Backups/Dartclub}"
 KEEP="${KEEP:-120}"                      # so viele Sicherungen behalten (Standard: ca. 4 Monate)
-TOKEN_FILE="$DIR/.github-token"
+# Token-Datei: .github-token oder github-token.txt (Windows/File Station hängen gern .txt an)
+TOKEN_FILE="$DIR/.github-token"; [ -r "$TOKEN_FILE" ] || TOKEN_FILE="$DIR/github-token.txt"
 LOG="$DIR/backup.log"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG"; }
