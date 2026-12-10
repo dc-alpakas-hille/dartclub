@@ -23,7 +23,7 @@ Einmalig, etwa 30 Minuten. Kosten: keine (kostenlose Tarife von Supabase und Git
 
    **Öffentlich** ist in Ordnung, im Code stehen keine Passwörter (GitHub Pages ist für private Repositories kostenpflichtig).
 3. Den Code hochladen (das übernimmt Claude, wenn du das Repository freigibst).
-4. Unter **Settings → Secrets and variables → Actions → New repository secret** diese fünf Einträge anlegen:
+4. Unter **Settings → Secrets and variables → Actions → New repository secret** diese fünf Einträge anlegen (dazu `BACKUP_PASSPHRASE` für die Sicherung, siehe docs/BACKUP.md):
 
 | Name | Wert |
 |---|---|
@@ -67,8 +67,8 @@ Jede spätere Änderung am Code wird automatisch genauso veröffentlicht. Alle G
 
 ## Gut zu wissen
 
-- **Kostenloser Supabase-Tarif:** Projekte ohne Aktivität werden nach einer Woche pausiert und lassen sich im Dashboard mit einem Klick wieder starten. Bei regelmäßiger Nutzung passiert das nicht.
-- **Sicherung:** Supabase sichert täglich. Zusätzlich kann ein Admin im Dashboard unter **Database → Backups** eine Sicherung laden.
+- **Kostenloser Supabase-Tarif:** Projekte ohne Aktivität werden nach einer Woche pausiert und lassen sich im Dashboard mit einem Klick wieder starten. Der nächtliche Backup-Lauf greift täglich auf die Datenbank zu und verhindert das.
+- **Sicherung:** Im kostenlosen Tarif sichert Supabase nicht selbst. Die App sichert sich jede Nacht verschlüsselt über GitHub Actions, auf Wunsch zusätzlich auf ein NAS; siehe [docs/BACKUP.md](docs/BACKUP.md).
 - **Gäste:** ihre Statistik wird jede Nacht gelöscht (03:15 UTC), außer ein Admin übernimmt sie als Vereinsmitglied.
 - **PIN vergessen:** ein Admin setzt sie unter **Kader → Bearbeiten → PIN zurücksetzen** auf 1234.
 - **Datenschutz:** gespeichert werden Name, Mannschaft, Zusagen und Wurfdaten. Die PIN liegt nur verschlüsselt vor. Die App ist nur mit Vereinscode und PIN erreichbar.
