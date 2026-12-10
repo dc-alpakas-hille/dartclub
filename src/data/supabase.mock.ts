@@ -199,6 +199,13 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     t.entrants = a.p_on ? (t.entrants.includes(a.p_player) ? t.entrants : [...t.entrants, a.p_player]) : t.entrants.filter((x: string) => x !== a.p_player);
     return ok(t.entrants);
   },
+  tour_groups: a => {
+    if (!isMember()) return err('nicht angemeldet', '42501');
+    const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);
+    if (!t) return err('Turnier nicht gefunden');
+    t.config = { ...t.config, fixed: a.p_fixed, pk: true };
+    return ok(null);
+  },
   tour_roster: a => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);

@@ -4,7 +4,7 @@ import {
   criState, criVisit, hitState, hitTargetDart, hitVisit, summarize, winnerOf,
   x01CheckTotal, x01EvalDarts, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from './engine';
-import { derive, readyMatches, suggestBo, withEntrant, type TourCfg, type TourResult, type Tournament } from './tournament';
+import { derive, moveInGroups, readyMatches, suggestBo, withEntrant, type TourCfg, type TourResult, type Tournament } from './tournament';
 import type { Game, X01Summary } from './types';
 
 const x01 = (pids = ['a'], start = 301, legs = 1, dout = true): Game =>
@@ -342,5 +342,29 @@ describe('Turnier: zurückziehen und ersetzen', () => {
     const v = derive(t, new Map([[m.key, { key: m.key, pa: m.b, pb: m.a, la: 2, lb: 1, board: null } as any]]));
     const x = v.matches.find(y => y.key === m.key)!;
     expect(x.win).toBe(m.b); expect(x.la).toBe(1); expect(x.lb).toBe(2);
+  });
+});
+
+describe('Gruppen von Hand ändern', () => {
+  const t0 = () => ({ id: 't', name: 'T', date: '2026-12-10', entrants: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], cfg: { fmt: 'grp', groups: 2, adv: 2, bo: { grp: 3, r: 3, qf: 3, sf: 3, f: 3 }, start: 501, dout: true, boards: 1, seed: 'avg' } }) as any;
+  it('tauscht zwei Spieler, gespielte Ergebnisse anderer bleiben gültig', () => {
+    const t = t0(), pre = derive(t, new Map());
+    const [A, B] = pre.groups!;
+    // ein Spiel in Gruppe A zwischen den ersten beiden gespielt
+    const m = pre.matches.find(x => x.stage === 'g' && x.g === 0 && x.a === A[0] && x.b === A[1] || x.stage === 'g' && x.g === 0 && x.a === A[1] && x.b === A[0])!;
+    const res = new Map([[m.key, { key: m.key, pa: m.a, pb: m.b, la: 2, lb: 0, board: null } as any]]);
+    const r = moveInGroups(t, res, A[3], { swap: B[3] });
+    expect('cfg' in r).toBe(true);
+    const v = derive({ ...t, cfg: (r as any).cfg }, res);
+    expect(v.groups![0]).toContain(B[3]); expect(v.groups![1]).toContain(A[3]);
+    expect(v.matches.filter(x => x.stage === 'g' && x.win)).toHaveLength(1);
+    // wer schon gespielt hat, darf nicht mehr wechseln
+    expect('error' in moveInGroups(t, res, A[0], { group: 1 })).toBe(true);
+  });
+  it('verschiebt in eine andere Gruppe', () => {
+    const t = t0(), pre = derive(t, new Map()), p = pre.groups![0][2];
+    const r = moveInGroups(t, new Map(), p, { group: 1 }) as any;
+    const v = derive({ ...t, cfg: r.cfg }, new Map());
+    expect(v.groups![0]).toHaveLength(3); expect(v.groups![1]).toHaveLength(5);
   });
 });

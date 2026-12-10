@@ -1,11 +1,11 @@
 import { html, nothing } from 'lit-html';
 import {
-  autoCfg, boForSize, derive, occ, freeBoard, planInfo, readyMatches, roundName, suggestBo, table, withEntrant,
+  autoCfg, boForSize, derive, moveInGroups, occ, freeBoard, planInfo, readyMatches, roundName, suggestBo, table, withEntrant,
   type TMatch, type TourCfg, type Tournament,
 } from '../../domain/tournament';
 import { avg3, type Rec } from '../../domain/stats';
 import {
-  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourRegister, tourRoster,
+  S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourGroups, tourRegister, tourRoster,
 } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util';
 import { U, choose, confirm, rerender, toast } from '../core';
@@ -150,6 +150,20 @@ function openView(t: Tournament) {
     ${isAdmin() ? html`<p><button class="dang" @click=${async () => { if (await confirm(`${t.name} löschen?`, 'Das Turnier und die Anmeldungen werden entfernt.', 'Löschen', true)) { deleteTournament(t.id); U.tv = null; rerender(); } }}>Turnier löschen</button></p>` : nothing}`;
 }
 
+/** Gruppen nach dem Auslosen ändern: Spieler in eine andere Gruppe schieben oder mit jemandem tauschen */
+async function moveDlg(t: Tournament, pid: string, groups: string[][]) {
+  const res = new Map(Object.entries(S.results[t.id] ?? {})), from = groups.findIndex(G => G.includes(pid)), L = 'ABCDEFGH';
+  const opts = [
+    ...groups.map((G, gi) => ({ v: 'g' + gi, l: `→ in Gruppe ${L[gi]} (${G.length} Spieler)` })).filter((_, gi) => gi !== from),
+    ...groups.flatMap((G, gi) => gi === from ? [] : G.map(p => ({ v: 's' + p, l: `⇄ tauschen mit ${en(t, p)} (${L[gi]})` }))),
+  ];
+  const v = await choose(`${en(t, pid)} (Gruppe ${L[from]})`, 'Verschieben ändert die Gruppengrößen, Tauschen lässt sie gleich. Geht nur, solange beide noch kein Gruppenspiel gespielt haben.', opts, true);
+  if (!v) return;
+  const r = moveInGroups(t, res, pid, v.startsWith('g') ? { group: Number(v.slice(1)) } : { swap: v.slice(1) });
+  if ('error' in r) return toast(r.error);
+  try { await tourGroups(t, r.cfg); toast('Gruppen geändert'); rerender(); } catch (e) { toast((e as Error).message); }
+}
+
 /** Laufendes Turnier: Teilnehmer zurückziehen (alle Spiele 0:x) oder Spieler ersetzen (Ergebnisse bleiben am Platz) */
 function rosterSection(t: Tournament) {
   const c = t.cfg, wd = c.withdrawn ?? [], subs = c.subs ?? {};
@@ -214,6 +228,8 @@ async function enterResult(t: Tournament, m: TMatch) {
 function detailView(t: Tournament) {
   if (t.status === 'open') return openView(t);
   const v = derive(t, new Map(Object.entries(S.results[t.id] ?? {}))), ready = readyMatches(v), fb = freeBoard(v, t.cfg.boards);
+  // Gruppen ändern: bis die K.-o.-Runde begonnen hat (wer schon gespielt hat, prüft moveInGroups)
+  const canMove = t.cfg.fmt === 'grp' && !v.matches.some(m => m.stage === 'k' && m.win && !m.bye);
   const stn = (m: TMatch) => m.stage === 'g' ? (t.cfg.fmt === 'liga' ? 'Liga' : 'Gruppe ' + 'ABCDEFGH'[m.g!]) : roundName(m.size!);
   const play = async (m: TMatch) => {
     if (S.cur) return toast('Auf diesem Gerät läuft schon ein Spiel');
@@ -251,7 +267,7 @@ function detailView(t: Tournament) {
       <h3 style="margin-top:16px">Spielbereit (${wait.length})</h3>${wait.length ? wait.map(row) : html`<p class="mut small">Alle bereiten Spiele sind aufgerufen.</p>`}</section>` : nothing}
     ${v.groups ? html`<div class="grps">${v.groups.map((G, gi) => html`<section class="card ts"><h3>${t.cfg.fmt === 'liga' ? 'Tabelle' : 'Gruppe ' + 'ABCDEFGH'[gi]} <span class="mut small">· Bo${t.cfg.bo.grp}</span></h3>
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
-      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
+      <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${canMove ? html`<button class="lnk mv" title="In andere Gruppe verschieben oder tauschen" @click=${() => moveDlg(t, r.p, v.groups!)}>${en(t, r.p)} ⇄</button>` : en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
       <details><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}${m.wo ? ' w.o.' : ''}` : '–'}</b></div>`)}</details></section>`)}</div>
       ${v.lucky?.length ? html`<p class="mut small">Hervorgehoben: weiter in die K.-o.-Runde. ↗ = rückt als bester Nächstplatzierter nach, damit das ${v.koSize === 16 ? 'Achtelfinale' : v.koSize === 8 ? 'Viertelfinale' : 'Halbfinale'} voll wird${v.matches.some(m => m.stage === 'g' && !m.win) ? ' (Stand jetzt, noch nicht alle Gruppenspiele gespielt)' : ''}.</p>` : nothing}` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {

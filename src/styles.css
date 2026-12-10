@@ -270,3 +270,4 @@ p.ok{color:var(--g)}
 .sbd .fin{color:var(--g);font-weight:800}.sbd .bust{color:var(--r);text-decoration:line-through}
 .report .seg{margin:6px 0 8px;flex-wrap:wrap}
 .seg.mini{display:inline-flex;flex-wrap:nowrap;flex-shrink:0}.inphead>.mut{min-width:0}
+.lnk.mv{min-height:0;font-weight:600;color:inherit;text-align:left}.lnk.mv:hover{color:var(--a)}

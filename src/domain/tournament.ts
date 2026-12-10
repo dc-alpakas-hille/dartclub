@@ -21,6 +21,8 @@ export interface TourCfg {
   withdrawn?: string[];
   /** Ersatzspieler: ursprünglicher Spieler → neuer Spieler (Ergebnisse bleiben am Platz, Statistik beim jeweiligen Spieler) */
   subs?: Record<string, string>;
+  /** Von Hand geänderte Gruppeneinteilung (nach dem Verschieben/Tauschen); sonst automatisch nach Setzliste */
+  fixed?: string[][];
 }
 
 /** Wer spielt aktuell auf diesem Platz? (Ersatz-Kette auflösen) */
@@ -131,6 +133,38 @@ function avoidSameGroup(slots: (string | null)[], grp: Map<string, number>) {
   }
 }
 
+/** Feste Gruppen: nur echte Teilnehmer, später nachgetragene kommen in die kleinste Gruppe */
+function fixedGroups(fixed: string[][], entrants: string[]): string[][] {
+  const inside = new Set(entrants), out = fixed.map(G => G.filter(p => inside.has(p)));
+  const placed = new Set(out.flat());
+  for (const p of entrants) if (!placed.has(p)) out.reduce((a, b) => (b.length < a.length ? b : a)).push(p);
+  return out;
+}
+
+/**
+ * Spieler in eine andere Gruppe verschieben (to = Gruppenindex) oder mit einem Spieler tauschen (swap = Spieler-ID).
+ * Nur solange keiner der beiden ein gewertetes Gruppenspiel hat und die K.-o.-Runde nicht begonnen hat.
+ */
+export function moveInGroups(t: Tournament, results: Map<string, TourResult>, pid: string, to: { group?: number; swap?: string }): { cfg: TourCfg } | { error: string } {
+  const v = derive(t, results);
+  if (t.cfg.fmt !== 'grp' || !v.groups) return { error: 'Nur bei Gruppen möglich' };
+  if (v.matches.some(m => m.stage === 'k' && m.win && !m.bye)) return { error: 'Die K.-o.-Runde hat schon begonnen' };
+  const played = (p: string) => v.matches.some(m => m.stage === 'g' && m.win && !m.wo && (m.a === p || m.b === p));
+  for (const p of [pid, to.swap].filter(Boolean) as string[]) if (played(p)) return { error: 'Wer schon ein Gruppenspiel gespielt hat, kann nicht mehr wechseln' };
+  const G = v.groups.map(g => [...g]), from = G.findIndex(g => g.includes(pid));
+  if (to.swap) {
+    const tg = G.findIndex(g => g.includes(to.swap!));
+    if (tg < 0 || tg === from) return { error: 'Tauschen geht nur mit einem Spieler aus einer anderen Gruppe' };
+    G[from][G[from].indexOf(pid)] = to.swap; G[tg][G[tg].indexOf(to.swap)] = pid;
+  } else {
+    if (to.group == null || to.group === from || !G[to.group]) return { error: 'Ungültige Gruppe' };
+    if (G[from].length <= 2) return { error: 'In jeder Gruppe müssen mindestens 2 Spieler bleiben' };
+    G[from] = G[from].filter(p => p !== pid); G[to.group].push(pid);
+  }
+  // pk: Gruppenspiele über das Spielerpaar finden, damit eingetragene Ergebnisse gültig bleiben
+  return { cfg: { ...t.cfg, fixed: G, pk: true } };
+}
+
 export function derive(t: Tournament, results: Map<string, TourResult>): TourView {
   const c = t.cfg, matches: TMatch[] = [];
   // Zurückgezogen: jedes Spiel (auch schon gespielte) zählt als 0:x verloren
@@ -182,7 +216,7 @@ export function derive(t: Tournament, results: Map<string, TourResult>): TourVie
   const grpOf = new Map<string, number>();
   if (c.fmt === 'ko') koEntrants = t.entrants;
   else {
-    groups = groupsOf(c, t.entrants);
+    groups = c.fixed && c.fmt === 'grp' ? fixedGroups(c.fixed, t.entrants) : groupsOf(c, t.entrants);
     groups.forEach((G, gi) => {
       const L: (string | null)[] = [...G];
       if (L.length % 2) L.push(null);

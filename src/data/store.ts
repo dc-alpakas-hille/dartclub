@@ -429,6 +429,12 @@ export async function tourRoster(t: Tournament, withdrawn: string[], subs: Recor
   t.cfg = { ...t.cfg, withdrawn, subs };
   emit();
 }
+/** Gruppen von Hand geändert (verschieben/tauschen) */
+export async function tourGroups(t: Tournament, cfg: TourCfg) {
+  await online(sb.rpc('tour_groups', { p_tour: t.id, p_fixed: cfg.fixed }));
+  t.cfg = cfg;
+  emit();
+}
 export function deleteTournament(id: string) {
   S.tournaments = S.tournaments.filter(t => t.id !== id);
   queue({ kind: 'update', table: 'tournaments', match: { id }, values: { deleted: true } });
