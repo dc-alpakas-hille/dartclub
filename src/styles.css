@@ -271,3 +271,8 @@ p.ok{color:var(--g)}
 .report .seg{margin:6px 0 8px;flex-wrap:wrap}
 .seg.mini{display:inline-flex;flex-wrap:nowrap;flex-shrink:0}.inphead>.mut{min-width:0}
 .lnk.mv{min-height:0;font-weight:600;color:inherit;text-align:left}.lnk.mv:hover{color:var(--a)}
+
+/* Zuschauer-Bildschirm (Fernseher): größer, ohne Bedienelemente */
+html.tv .lcard{font-size:1.25em}
+html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
+.vend{margin-top:24px;text-align:center}

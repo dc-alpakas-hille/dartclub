@@ -10,8 +10,8 @@ export function theme(): Theme {
   return S.who?.device ? 'dark' : 'auto';
 }
 export function setTheme(v: Theme) { localStorage.setItem(KEY, v); applyTheme(); }
-export function applyTheme() {
-  const v = theme(), root = document.documentElement;
+export function applyTheme(viewer = false) {
+  const v = viewer && !localStorage.getItem(KEY) ? 'dark' : theme(), root = document.documentElement;
   if (v === 'auto') delete root.dataset.theme; else root.dataset.theme = v;
   root.style.colorScheme = v === 'auto' ? 'light dark' : v;
 }

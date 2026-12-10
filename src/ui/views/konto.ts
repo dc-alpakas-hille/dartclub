@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { logout, registerDevice } from '../../data/auth';
-import { S, flush, isAdmin, isDevice, me, setPin } from '../../data/store';
+import { S, flush, isAdmin, isDevice, me, setPin, viewerToken } from '../../data/store';
 import { confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
 import { setTheme, theme, type Theme } from '../theme';
@@ -35,8 +35,24 @@ export function kontoView(onSessionChange: () => void) {
         <p class="mut small">Gilt für dieses Gerät. Im Spiel lässt sich jederzeit umschalten.</p></div>
       ${m ? html`<div><button @click=${changePin}>PIN ändern</button></div>` : nothing}
       ${isAdmin() ? html`<div><button @click=${device}>Dieses Gerät als Vereinsgerät einrichten</button></div>` : nothing}
+      ${isAdmin() ? viewerPanel() : nothing}
       <div class="small mut">${S.online ? 'Online' : 'Offline'} · ${S.pending ? `${S.pending} Änderungen warten auf Upload` : 'alles hochgeladen'}
         ${S.pending && S.online ? html` <button class="lnk" @click=${() => flush()}>Jetzt hochladen</button>` : nothing}</div>
       <div><button class="dang" @click=${out}>Abmelden</button></div></section>
     <p class="mut small">Dart-Vereins-App · Version ${__APP_VERSION__}</p>`;
+}
+
+/** Admin: Zuschauer-Link für Fernseher/Bildschirme ohne Anmeldung */
+const V = { token: '', busy: false };
+function viewerPanel() {
+  if (!V.token && !V.busy) { V.busy = true; viewerToken().then(t => { V.token = t; }).catch(e => toast((e as Error).message)).finally(() => { V.busy = false; rerender(); }); }
+  const url = V.token ? `${location.origin}${location.pathname}#tv=${V.token}` : '';
+  const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Link kopiert'); } catch { toast(url); } };
+  const renew = async () => {
+    if (!await confirm('Neuen Zuschauer-Link erzeugen?', 'Alle Bildschirme mit dem alten Link zeigen danach nichts mehr an und müssen den neuen Link öffnen.', 'Neu erzeugen', true)) return;
+    try { V.token = await viewerToken(true); toast('Neuer Link erzeugt'); rerender(); } catch (e) { toast((e as Error).message); }
+  };
+  return html`<div><label>Zuschauer-Link (Live ohne Anmeldung)</label>
+    <p class="mut small">Für Fernseher oder Bildschirme im Vereinsheim: Der Link zeigt nur die gerade laufenden Spiele, ohne Anmeldung und ohne Bedienung. Nur an Vereinsgeräte weitergeben, nicht öffentlich posten.</p>
+    ${url ? html`<div class="rs"><a class="btn" href=${url} target="_blank" rel="noopener">Öffnen</a><button @click=${copy}>Link kopieren</button><button class="lnk" @click=${renew}>Neu erzeugen</button></div>` : html`<p class="mut small">Lade …</p>`}</div>`;
 }

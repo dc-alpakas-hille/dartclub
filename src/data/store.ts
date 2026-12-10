@@ -492,3 +492,14 @@ export async function syncLiga(force = false): Promise<Record<string, any> | nul
     return r.json;
   } finally { syncing = false; }
 }
+
+// ------------------------------------------------------------------ Zuschauer-Link (ohne Anmeldung)
+export const viewerToken = (renew = false) => online<string>(sb.rpc('viewer_token', { p_renew: renew }));
+/** Live-Stände über den Zuschauer-Link laden; füllt nur, was die Live-Ansicht braucht */
+export async function loadViewer(token: string) {
+  const r = await online<{ live: any[]; names: Record<string, string>; tournaments: Record<string, string> }>(sb.rpc('viewer_live', { p_token: token }));
+  S.players = Object.entries(r.names).map(([id, name]) => ({ id, name, kind: 'mitglied', isAdmin: false, mustChange: false, archived: false, teams: [], captainOf: [] } as unknown as Player));
+  S.tournaments = Object.entries(r.tournaments).map(([id, name]) => ({ id, name } as unknown as Tournament));
+  S.live = r.live.map(x => ({ id: x.id, tournamentId: x.tournament_id, matchKey: x.match_key, g: x.state as Game, updatedAt: x.updated_at }));
+  emit();
+}
