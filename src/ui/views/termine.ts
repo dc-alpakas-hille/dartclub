@@ -4,7 +4,7 @@ import {
   S, calendarToken, canManage, ruleCtx, deleteMatch, isAdmin, isDevice, me, player, pname, saveMatch, setLineup, setRsvp, setRsvpWithPin, team, tourRegister, type Match, type Rsvp,
 } from '../../data/store';
 import { MONTHS, WD, dShort, hm, parseYmd, today, uuid, ymd } from '../../lib/util';
-import type { Tournament } from '../../domain/tournament';
+import { derive, type Tournament } from '../../domain/tournament';
 import { U, choose, confirm, pinPad, prompt, rerender, toast } from '../core';
 import { functionUrl } from '../../data/supabase';
 import { downloadIcs } from '../../lib/ics';
@@ -138,8 +138,8 @@ export function termineView() {
   let ms = S.matches.filter(x => x.startsAt >= now);
   if (f === 'mine') ms = ms.filter(x => m!.teams.includes(x.teamId)); else if (f !== 'all') ms = ms.filter(x => x.teamId === f);
   const filters: [string, string][] = [...(hasT ? [['mine', 'Meine Mannschaften'] as [string, string]] : []), ['all', 'Alle'], ...S.teams.map(t => [t.id, t.league] as [string, string])];
-  // nur das nächste Mittwochs-Trainingsturnier, nicht in den Filtern einzelner Mannschaften
-  const nextTour = f === 'mine' || f === 'all' ? S.tournaments.filter(t => t.kind === 'weekly' && t.date >= today()).sort((a, b) => a.date.localeCompare(b.date))[0] : undefined;
+  // nur das nächste Mittwochs-Trainingsturnier, das noch nicht zu Ende gespielt ist; nicht in den Filtern einzelner Mannschaften
+  const nextTour = f === 'mine' || f === 'all' ? S.tournaments.filter(t => t.kind === 'weekly' && t.date >= today() && (t.status === 'open' || !derive(t, new Map(Object.entries(S.results[t.id] ?? {}))).done)).sort((a, b) => a.date.localeCompare(b.date))[0] : undefined;
   const items: { at: string; match?: Match; tour?: Tournament }[] = [
     ...ms.map(x => ({ at: x.startsAt, match: x })),
     ...(nextTour ? [{ at: nextTour.date + 'T17:00:00.000Z', tour: nextTour }] : []),
