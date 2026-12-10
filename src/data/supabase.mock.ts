@@ -199,6 +199,17 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     t.entrants = a.p_on ? (t.entrants.includes(a.p_player) ? t.entrants : [...t.entrants, a.p_player]) : t.entrants.filter((x: string) => x !== a.p_player);
     return ok(t.entrants);
   },
+  merge_players: a => {
+    if (!isAdmin()) return err('nur für Admins', '42501');
+    const f = DB.players.find(x => x.id === a.p_from), i = DB.players.find(x => x.id === a.p_into);
+    if (!f || !i || f === i) return err('Bitte zwei verschiedene Spieler wählen');
+    for (const tm of DB.team_members.filter(x => x.player_id === f.id)) if (!DB.team_members.some(x => x.team_id === tm.team_id && x.player_id === i.id)) tm.player_id = i.id;
+    DB.team_members = DB.team_members.filter(x => x.player_id !== f.id);
+    for (const t of ['rsvps', 'game_players', 'visits', 'liga_stats']) for (const r of DB[t] ?? []) if (r.player_id === f.id) r.player_id = i.id;
+    i.aliases = [...(i.aliases ?? []), f.name];
+    DB.players = DB.players.filter(x => x.id !== f.id);
+    return ok(null);
+  },
   tour_groups: a => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     const t = DB.tournaments.find(x => x.id === a.p_tour && !x.deleted);

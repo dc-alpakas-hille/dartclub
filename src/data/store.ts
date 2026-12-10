@@ -418,6 +418,11 @@ export async function loadGameDetail(id: string): Promise<{ g: Game; minutes: nu
   const minutes = row.ended_at ? Math.max(1, Math.round((Date.parse(row.ended_at) - Date.parse(row.started_at)) / 60000)) : null;
   return { g, minutes };
 }
+/** Admin: doppelten Spieler in einen anderen übernehmen (alle Daten wandern mit) */
+export async function mergePlayers(from: string, into: string) {
+  await online(sb.rpc('merge_players', { p_from: from, p_into: into }));
+  await loadAll(); emit();
+}
 export async function deleteGame(id: string) {
   await online(sb.rpc('delete_game', { p_id: id }));
   S.games = S.games.filter(g => g.id !== id);   // Turnierergebnisse kommen per Realtime neu

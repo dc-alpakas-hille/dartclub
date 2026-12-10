@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, active, convertGuest, createPlayer, isAdmin, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
+  S, active, convertGuest, createPlayer, isAdmin, mergePlayers, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
 } from '../../data/store';
 import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -15,7 +15,7 @@ async function playerMenu(p: Player) {
     for (const t of S.teams) opts.push({ v: 't:' + t.id, l: (p.teams.includes(t.id) ? 'Aus ' : 'Zu ') + t.league + (p.teams.includes(t.id) ? ' entfernen' : ' hinzufügen') });
     for (const t of S.teams.filter(t => p.teams.includes(t.id)))
       opts.push({ v: 'c:' + t.id, l: p.captainOf?.includes(t.id) ? `Kapitän ${t.league}: entziehen` : `Zum Kapitän ${t.league} machen` });
-    opts.push({ v: 'pin', l: 'PIN auf 1234 zurücksetzen' }, { v: 'adm', l: p.isAdmin ? 'Admin-Rechte entziehen' : 'Zum Admin machen' });
+    opts.push({ v: 'pin', l: 'PIN auf 1234 zurücksetzen' }, { v: 'adm', l: p.isAdmin ? 'Admin-Rechte entziehen' : 'Zum Admin machen' }, { v: 'merge', l: 'Doppelt? Mit anderem Eintrag zusammenführen' });
   }
   opts.push({ v: 'del', l: 'Entfernen', cls: 'dang' });
   const v = await choose(p.name, p.kind === 'gast' ? 'Gast von heute' : p.teams.length ? 'Ligaspieler' : 'Vereinsmitglied ohne Liga', opts, true);
@@ -25,10 +25,27 @@ async function playerMenu(p: Player) {
     else if (v.startsWith('c:')) { const t = v.slice(2), on = !p.captainOf?.includes(t); await setCaptain(p.id, t, on); toast(on ? `${p.name} ist jetzt Kapitän` : 'Kapitänsrolle entzogen'); }
     else if (v.startsWith('t:')) { const t = v.slice(2); setMember(p.id, t, !p.teams.includes(t)); }
     else if (v === 'pin') { await resetPin(p.id); toast('PIN zurückgesetzt auf 1234'); }
+    else if (v === 'merge') await mergeDlg(p);
     else if (v === 'adm') updatePlayer(p.id, { is_admin: !p.isAdmin });
     else if (v === 'del' && await confirm(`${p.name} entfernen?`, 'Die bisherige Statistik bleibt erhalten, der Spieler taucht aber in keiner Auswahl mehr auf.', 'Entfernen', true)) updatePlayer(p.id, { archived: true });
   } catch (e) { toast((e as Error).message); }
   rerender();
+}
+
+/** Doppelte Einträge (z. B. aus 3K mit anderer Schreibweise) zu einem Spieler zusammenführen */
+async function mergeDlg(p: Player) {
+  const others = S.players.filter(x => x.id !== p.id && !x.archived && x.kind !== 'gast')
+    .sort((a, b) => Number(b.name.split(' ')[0] === p.name.split(' ')[0]) - Number(a.name.split(' ')[0] === p.name.split(' ')[0]) || a.name.localeCompare(b.name));
+  const into = await choose(`${p.name} zusammenführen mit …`, 'Wähle den anderen Eintrag derselben Person.', others.map(x => ({ v: x.id, l: x.name })), true);
+  if (!into) return;
+  const q = S.players.find(x => x.id === into)!;
+  const keep = await choose('Welcher Name bleibt?', 'Alles vom anderen Eintrag (Mannschaften, Zusagen, Spiele, Ligawerte, Turniere) wird übernommen. Der andere Name wird gemerkt, damit der 3K-Abgleich ihn künftig richtig zuordnet.',
+    [{ v: q.id, l: q.name }, { v: p.id, l: p.name }], true);
+  if (!keep) return;
+  const from = keep === p.id ? q : p, to = keep === p.id ? p : q;
+  if (!await confirm(`„${from.name}“ in „${to.name}“ übernehmen?`, 'Das lässt sich nicht rückgängig machen.', 'Zusammenführen', true)) return;
+  await mergePlayers(from.id, to.id);
+  toast(`${from.name} ist jetzt Teil von ${to.name}`);
 }
 
 export function kaderView() {

@@ -62,9 +62,10 @@ function x01FromStats(rows: Any[]) {
 async function runSync(db: SupabaseClient, deadline: number) {
   const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
   const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
-  const { data: players } = await db.from('players').select('id, name, archived');
+  const { data: players } = await db.from('players').select('id, name, archived, aliases');
   const byName = new Map<string, string>();
-  for (const p of players ?? []) if (!p.archived) byName.set(nm(p.name).toLowerCase(), p.id);
+  // Aliase (nach dem Zusammenführen doppelter Spieler) zeigen auf denselben Spieler
+  for (const p of players ?? []) if (!p.archived) for (const n of [p.name, ...(p.aliases ?? [])]) byName.set(nm(n).toLowerCase(), p.id);
   const unknown = new Set<string>();
   const todo: { t: Any; B: string; ev: number; me: number; p: Any }[] = [];
 
