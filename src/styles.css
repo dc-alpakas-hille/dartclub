@@ -263,7 +263,14 @@ p.ok{color:var(--g)}
 :root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
 /* Ausführliche Spielauswertung */
 .report h4{margin:16px 0 6px;font-size:15px}.report .rtw{overflow-x:auto}
-.rt{min-width:360px}.rt td:first-child{white-space:nowrap;font-weight:600}
+/* Spielbericht: feste, schmale Spalten, Überschrift genau über dem Wert, Spaltenlinien */
+table.t.rt{width:auto;min-width:0}
+.rt th,.rt td{padding:7px 10px}
+.rt th:not(:first-child),.rt td:not(:first-child){width:76px;min-width:76px;text-align:center;border-left:1px solid var(--line)}
+.rt th:first-child,.rt td:first-child{min-width:170px;white-space:nowrap;position:sticky;left:0;background:var(--card);z-index:1}
+.rt td:first-child{font-weight:600}
+.rt thead th{color:var(--ink);background:color-mix(in srgb,var(--line) 45%,var(--card))}
+.rt tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--line) 22%,var(--card))}
 .rt .legbrk{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;text-decoration-color:var(--ab)}
 .sbd{min-width:360px;font-variant-numeric:tabular-nums}.sbd th,.sbd td{text-align:center}.sbd td.r{text-align:right}
 .sbd th.w{color:var(--a)}.sbd .dc{background:var(--bg);color:var(--mut);font-size:12px;width:48px;text-align:center}
@@ -289,3 +296,4 @@ html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .edet{white-space:pre-wrap;margin:6px 0 8px;font-size:14px}
 .ecard .lg{color:var(--a)}
 textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:inherit;color:inherit;resize:vertical}
+.avg{font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}

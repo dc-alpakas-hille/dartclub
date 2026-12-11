@@ -261,6 +261,14 @@ function detailView(t: Tournament) {
   const canDelete = isAdmin() || t.createdBy === S.who?.player;
   // Gespieltes Spiel antippen → ausführliche Auswertung (nur in der App gezählte Spiele haben Aufnahmen)
   const gid = (m: TMatch) => (m.win && !m.bye && !m.wo ? S.results[t.id]?.[m.key]?.gameId : null) || null;
+  /** 3-Dart-Durchschnitt eines Teilnehmers in diesem Spiel (nur bei in der App gezählten Spielen) */
+  const avg = (m: TMatch, slot: string | null | undefined) => {
+    const id = gid(m), g = id ? S.games.find(x => x.id === id) : null;
+    if (!g || !slot) return null;
+    const s = g.pl[occ(t.cfg, slot)]?.summary as { pts?: number; darts?: number } | undefined;
+    return s?.darts ? (s.pts! / s.darts) * 3 : null;
+  };
+  const avgTag = (m: TMatch, slot: string | null | undefined) => { const a = avg(m, slot); return a == null ? nothing : html` <span class="avg">Ø ${fmt(a)}</span>`; };
   const rep = (m: TMatch) => {
     const r = S.results[t.id]?.[m.key], id = gid(m)!;
     const g = S.games.find(x => x.id === id), pids = g ? Object.keys(g.pl) : [];
@@ -280,13 +288,13 @@ function detailView(t: Tournament) {
       <table class="t"><thead><tr><th>Spieler</th><th class="r">Sp</th><th class="r">Siege</th><th class="r">Legs</th></tr></thead>
       <tbody>${table(v.matches, G, gi).map((r, i) => html`<tr class=${t.cfg.fmt === 'grp' && i < t.cfg.adv ? 'q' : v.lucky?.includes(r.p) ? 'q lucky' : ''}><td>${i + 1}. ${canMove ? html`<button class="lnk mv" title="In andere Gruppe verschieben oder tauschen" @click=${() => moveDlg(t, r.p, v.groups!)}>${en(t, r.p)} ⇄</button>` : en(t, r.p)}</td><td class="r">${r.sp}</td><td class="r">${r.w}</td><td class="r">${r.lf}:${r.la}</td></tr>`)}</tbody></table>
       <details ?open=${v.done}><summary>Alle Spiele</summary>${v.matches.filter(m => m.stage === 'g' && m.g === gi).map(m => gid(m)
-        ? html`<button class="gm1 lnkrow" title="Spielstatistik anzeigen" @click=${() => rep(m)}><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.la}:${m.lb} ›</b></button>`
+        ? html`<button class="gm1 lnkrow" title="Spielstatistik anzeigen" @click=${() => rep(m)}><span>${en(t, m.a)}${avgTag(m, m.a)} – ${en(t, m.b)}${avgTag(m, m.b)}</span><b>${m.la}:${m.lb} ›</b></button>`
         : html`<div class="gm1"><span>${en(t, m.a)} – ${en(t, m.b)}</span><b>${m.win ? `${m.la}:${m.lb}${m.wo ? ' w.o.' : ''}` : '–'}</b></div>`)}</details></section>`)}</div>
       ${v.lucky?.length ? html`<p class="mut small">Hervorgehoben: weiter in die K.-o.-Runde. ↗ = rückt als bester Nächstplatzierter nach, damit das ${v.koSize === 16 ? 'Achtelfinale' : v.koSize === 8 ? 'Viertelfinale' : 'Halbfinale'} voll wird${v.matches.some(m => m.stage === 'g' && !m.win) ? ' (Stand jetzt, noch nicht alle Gruppenspiele gespielt)' : ''}.</p>` : nothing}` : nothing}
     ${R ? html`<section class="card ts"><h3>K.-o.-Runde</h3><div class="brk">${Array.from({ length: R }, (_, r) => {
       const ms = ko.filter(m => m.r === r).sort((a, b) => a.i - b.i);
       return html`<div class="rd"><div class="lg">${roundName(ms[0].size!)} · Bo${boForSize(t.cfg, ms[0].size!)}</div><div class="rdm">${ms.map(m => html`<div class="bm ${m.bye ? 'bye' : ''} ${gid(m) ? 'has' : ''}" title=${gid(m) ? 'Spielstatistik anzeigen' : ''} @click=${() => gid(m) && rep(m)}>
-        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? en(t, m[s]) : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}${m.wo && m.win !== m[s] ? html` <small class="mut">w.o.</small>` : ''}</b></div>`)}</div>`)}</div></div>`;
+        ${(['a', 'b'] as const).map(s => html`<div class=${m.win && m.win === m[s] ? 'w' : ''}><span>${m.bye && !m[s] ? html`<span class="mut">Freilos</span>` : m[s] ? html`${en(t, m[s])}${avgTag(m, m[s])}` : html`<span class="mut">offen</span>`}</span><b>${m.win && !m.bye ? (s === 'a' ? m.la : m.lb) : ''}${m.wo && m.win !== m[s] ? html` <small class="mut">w.o.</small>` : ''}</b></div>`)}</div>`)}</div></div>`;
     })}</div></section>` : t.cfg.fmt === 'grp' ? html`<p class="mut small">Die K.-o.-Runde wird automatisch ausgelost, sobald alle Gruppenspiele gespielt sind: Gruppensieger gegen Zweite einer anderen Gruppe.</p>` : nothing}
     <section class="card ts"><h3>Turnierstatistik</h3>
       ${rows.length ? html`<table class="t"><thead><tr><th>Spieler</th><th class="r">3-Dart-Ø</th><th class="r">Highfinish</th><th class="r">180er</th></tr></thead>
