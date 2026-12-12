@@ -271,6 +271,8 @@ table.t.rt{width:auto;min-width:0}
 .rt td:first-child{font-weight:600}
 .rt thead th{color:var(--ink);background:color-mix(in srgb,var(--line) 45%,var(--card))}
 .rt tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--line) 22%,var(--card))}
+.rt th.hl,.rt td.hl,.rt tbody tr:nth-child(even) td.hl{background:color-mix(in srgb,var(--ab) 22%,var(--card));font-weight:700}
+.bleg.click{cursor:pointer}.bleg.click:hover{border-color:var(--ab)}
 .rt .legbrk{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:2px;text-decoration-color:var(--ab)}
 .sbd{min-width:360px;font-variant-numeric:tabular-nums}.sbd th,.sbd td{text-align:center}.sbd td.r{text-align:right}
 .sbd th.w{color:var(--a)}.sbd .dc{background:var(--bg);color:var(--mut);font-size:12px;width:48px;text-align:center}

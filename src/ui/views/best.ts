@@ -14,7 +14,8 @@ const side = (x: AdSide): LigaSide => ({ ...x, legs: x.legs ?? [] });
 /** Autodarts-Spiele eines Spielers im Format der Ligaspiele (immer Einzel) */
 function adGames(pid: string): LigaGame[] {
   const me = player(pid)?.name ?? '';
-  return (S.ad ?? []).filter(a => a.playerId === pid && a.summary?.darts).map(a => ({
+  // nur fertig gespielte Spiele: abgebrochene (kein Leg gewonnen, z. B. 0:0) zählen nicht
+  return (S.ad ?? []).filter(a => a.playerId === pid && a.summary?.darts && (a.summary.legsW || a.opp?.legsW)).map(a => ({
     id: a.id, eventId: 0, teamId: null, date: a.date, kind: 'einzel' as const, players: [pid], names: me,
     opponent: a.opponent ?? 'Gegner', label: 'Autodarts', s: side(a.summary), opp: a.opp ? side(a.opp) : null,
   }));
@@ -58,7 +59,9 @@ function legCard(title: string, list: LigaGame[], bestGame: LigaGame | undefined
   const t = topLeg(list);
   if (!t) return nothing;
   const same = t.g.id === bestGame?.id;
-  return html`<section class="card bleg"><div class="bhead"><h3 class="h3">${title}</h3>${same ? html`<span class="chip y">im besten Spiel</span>` : nothing}</div>
+  const open = () => { U.bestLeg = { id: t.g.id, i: t.i, title }; rerender(); scrollTo(0, 0); };
+  return html`<section class="card bleg click" role="button" tabindex="0" title="Zum Leg im Spiel" @click=${open} @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>
+    <div class="bhead"><h3 class="h3">${title}</h3>${same ? html`<span class="chip y">im besten Spiel</span>` : nothing}<span class="mut small" style="margin-left:auto">Zum Leg ›</span></div>
     <div class="blrow"><div class="num">${t.d}<small> Darts</small></div>
       <div class="kpis">
         <div class="card kpi"><span>Ø im Leg</span><div class="num">${t.s ? n((t.s / t.d) * 3) : '–'}</div></div>
@@ -69,13 +72,17 @@ function legCard(title: string, list: LigaGame[], bestGame: LigaGame | undefined
 }
 
 /** Spielbericht eines 3K-Spiels, im Stil von x01Report (beide Seiten, soweit 3K sie liefert) */
-function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: string) {
+function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: string, hi: number | null = null) {
   if (!g) return html`<section class="card report best"><h3 class="h3">${title}</h3><p class="mut">${empty}</p></section>`;
   const sides: [string, LigaSide][] = [[g.names, g.s], ...(g.opp ? [[g.opponent, g.opp] as [string, LigaSide]] : [])];
   const legs = Math.max(...sides.map(([, s]) => s.legs?.length ?? 0));
   const legHead = Array.from({ length: legs }, (_, i) => String(i + 1));
-  const row = (label: string, cells: unknown[]) => html`<tr><td>${label}</td>${cells.map(x => html`<td class="r">${x}</td>`)}</tr>`;
-  const tbl = (t: string, head: string[], rows: unknown) => html`<h4>${t}</h4><div class="rtw"><table class="t rt"><thead><tr><th></th>${head.map(h => html`<th class="r">${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  // hi: Spalte des gezeigten Legs (nur in den Leg-Tabellen, erkennbar an den Spaltenköpfen 1, 2, 3 …)
+  const hc = (i: number, isLeg: boolean) => (isLeg && hi === i ? 'r hl' : 'r');
+  let legTbl = false;
+  const row = (label: string, cells: unknown[]) => html`<tr><td>${label}</td>${cells.map((x, i) => html`<td class=${hc(i, legTbl)}>${x}</td>`)}</tr>`;
+  const tbl = (t: string, head: string[], rows: () => unknown, isLeg = false) => { legTbl = isLeg; const r = rows(); legTbl = false;
+    return html`<h4>${t}</h4><div class="rtw"><table class="t rt"><thead><tr><th></th>${head.map((h, i) => html`<th class=${hc(i, isLeg)}>${h}</th>`)}</tr></thead><tbody>${r}</tbody></table></div>`; };
   const leg = (s: LigaSide, i: number) => s.legs?.[i];
   const res = g.opp ? `${g.s.legsW} : ${g.opp.legsW}` : `${g.s.legsW} : ${lost(g.s)}`;
   return html`<section class="card report best">
@@ -88,12 +95,13 @@ function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: st
       <div class="card kpi"><span>180er</span><div class="num">${g.s.n180}</div></div>
       <div class="card kpi"><span>Höchstes Finish</span><div class="num">${g.s.hi || '–'}</div></div>
     </div>
-    ${tbl('Scoring', ['100+', '140+', '180'], sides.map(([nm, s]) => row(nm, [s.n100, s.n140, s.n180])))}
-    ${tbl('Averages', ['Ø', 'First 9'], sides.map(([nm, s]) => row(nm, [n(avgOf(s)), n(f9Of(s))])))}
+    ${tbl('Scoring', ['100+', '140+', '180'], () => sides.map(([nm, s]) => row(nm, [s.n100, s.n140, s.n180])))}
+    ${tbl('Averages', ['Ø', 'First 9'], () => sides.map(([nm, s]) => row(nm, [n(avgOf(s)), n(f9Of(s))])))}
     ${legs ? html`
-      ${tbl('Darts je Leg', legHead, sides.map(([nm, s]) => row(nm, legHead.map((_, i) => { const l = leg(s, i); return !l ? '–' : l.w ? html`<b>${l.d}</b>` : html`<span class="mut">(${l.d})</span>`; }))))}
-      ${tbl('Ø je Leg', legHead, sides.map(([nm, s]) => row(nm, legHead.map((_, i) => { const l = leg(s, i); return l?.d ? n((l.s / l.d) * 3) : '–'; }))))}
-      ${tbl('Checkouts je Leg', legHead, sides.map(([nm, s]) => row(nm, legHead.map((_, i) => leg(s, i)?.co ?? '–'))))}
+      <div id="legs"></div>
+      ${tbl('Darts je Leg', legHead, () => sides.map(([nm, s]) => row(nm, legHead.map((_, i) => { const l = leg(s, i); return !l ? '–' : l.w ? html`<b>${l.d}</b>` : html`<span class="mut">(${l.d})</span>`; }))), true)}
+      ${tbl('Ø je Leg', legHead, () => sides.map(([nm, s]) => row(nm, legHead.map((_, i) => { const l = leg(s, i); return l?.d && l.s ? n((l.s / l.d) * 3) : '–'; }))), true)}
+      ${tbl('Checkouts je Leg', legHead, () => sides.map(([nm, s]) => row(nm, legHead.map((_, i) => leg(s, i)?.co ?? '–'))), true)}
       <p class="mut small">Darts in Klammern = Leg verloren.</p>` : nothing}
   </section>`;
 }
@@ -159,13 +167,28 @@ function records(pid: string) {
     ${out.map(r => html`<div class="gm1"><span>${r.cat}<span class="mut small"> · ${r.who}${r.league ? ` · ${r.league}` : ''}</span></span><b>${r.v}</b></div>`)}</section>`;
 }
 
+/** Ein einzelnes Spiel mit hervorgehobenem Leg (aus „Bestes Leg“ geöffnet) */
+function legPage(g: LigaGame, i: number | null, title: string, pid: string) {
+  const back = () => { U.bestLeg = null; rerender(); scrollTo(0, 0); };
+  const adId = g.id.startsWith('ad:') ? g.id.slice(3) : null;
+  requestAnimationFrame(() => document.querySelector('.best .hl')?.scrollIntoView({ block: 'center', inline: 'center' }));
+  return html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zu Bestes Einzel &amp; Doppel</button>
+      <h2>${title}</h2><div class="mut small">${i != null ? `Leg ${i + 1} ist markiert.` : 'Werte je Leg liegen für dieses Spiel nicht vor.'}</div></div></div>
+    ${gameCard(g.kind === 'doppel' ? 'Doppel' : 'Einzel', g, pid, '', i)}
+    ${adId ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${adId}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing}`;
+}
+
 export function bestPage(pid: string) {
   const p = player(pid);
   const hasAd = (S.ad ?? []).some(a => a.playerId === pid);
   const mine = [...(S.ligaGames ?? []).filter(g => g.players.includes(pid)), ...(hasAd && withAd() ? adGames(pid) : [])];
   const ez = rank(mine.filter(g => g.kind === 'einzel')), dbl = rank(mine.filter(g => g.kind === 'doppel'));
   const none = !(S.ligaGames ?? []).length && !mine.length;
-  return html`<div class="head"><div><button class="lnk" @click=${() => { U.best = null; rerender(); }}>← Zurück zur Statistik</button>
+  const bl = U.bestLeg as { id: string; i: number | null; title: string } | null;
+  const lg = bl && mine.find(g => g.id === bl.id);
+  if (bl && lg) return legPage(lg, bl.i, bl.title, pid);
+  if (bl) U.bestLeg = null;
+  return html`<div class="head"><div><button class="lnk" @click=${() => { U.best = null; U.bestLeg = null; rerender(); }}>← Zurück zur Statistik</button>
       <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K${hasAd && withAd() ? ' und Einzel aus Autodarts (501 gegen echte Gegner)' : ''} · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div></div>
     ${hasAd ? html`<div class="ctl"><button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button></div>` : nothing}
     ${none ? html`<p class="sync small mut">Die einzelnen Einzel und Doppel kommen beim nächsten 3K-Abgleich dazu (auch alle bisherigen Spieltage der laufenden Saison). Bis dahin siehst du hier die Doppelpartner und Bestleistungen aus der Ligastatistik.</p>` : nothing}
