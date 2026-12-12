@@ -93,10 +93,10 @@ function autodartsPanel() {
     };
     return html`<div>${head}
       <p>Verbunden${A.st.name ? html` als <b>${A.st.name}</b>` : nothing} · ${mine} ${mine === 1 ? 'Spiel' : 'Spiele'} in der Statistik</p>
-      <p class="mut small">Zuletzt abgeglichen: ${when(A.st.last_sync)}${A.st.last_result ? ` · ${resultText(A.st.last_result)}` : ''}. Neue X01-Spiele kommen beim Öffnen der App automatisch dazu (höchstens alle 3 Stunden) und erscheinen in der Statistik als „Autodarts“.</p>
+      <p class="mut small">Zuletzt abgeglichen: ${when(A.st.last_sync)}${A.st.last_result ? ` · ${resultText(A.st.last_result)}` : ''}. Neue 501-Spiele gegen echte Gegner kommen beim Öffnen der App automatisch dazu (höchstens alle 3 Stunden) und erscheinen in der Statistik als „Autodarts“.</p>
       ${err}<div class="rs"><button ?disabled=${A.busy} @click=${sync}>${A.busy ? 'Gleiche ab …' : 'Jetzt abgleichen'}</button><button class="lnk dang" ?disabled=${A.busy} @click=${off}>Trennen</button></div></div>`;
   }
-  const intro = html`<p class="mut small">Verbinde dein Autodarts-Konto, dann kommen deine X01-Spiele von dort (Ø, First 9, Checkouts, 180er) in deine Statistik. Dein Passwort wird nicht gespeichert, nur eine Anmeldung, die du hier jederzeit trennen kannst.${A.st.name ? ' Die letzte Verbindung ist abgelaufen, bitte neu verbinden.' : ''}</p>`;
+  const intro = html`<p class="mut small">Verbinde dein Autodarts-Konto, dann kommen deine 501-Spiele gegen echte Gegner (ohne Bots und Solo) mit Ø, First 9, Checkouts und 180ern in deine Statistik. Dein Passwort wird nicht gespeichert, nur eine Anmeldung, die du hier jederzeit trennen kannst.${A.st.name ? ' Die letzte Verbindung ist abgelaufen, bitte neu verbinden.' : ''}</p>`;
   const email = html`<input type="text" inputmode="email" autocomplete="email" placeholder="E-Mail deines Autodarts-Kontos" .value=${A.email} @input=${val('email')}>`;
   if (A.step === 'code') return html`<div>${head}
       <p class="small">Autodarts hat einen Code an <b>${A.email}</b> geschickt. Bitte hier eingeben:</p>
