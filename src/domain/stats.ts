@@ -1,7 +1,8 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
 import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
 
-export type Source = 'train' | 'tour' | 'liga';
+/** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
+export type Source = 'train' | 'tour' | 'liga' | 'auto';
 export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {

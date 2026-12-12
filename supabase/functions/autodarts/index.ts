@@ -1,0 +1,278 @@
+// Autodarts: eigenes Konto verbinden (Anmeldung per E-Mail-Code oder Passwort) und X01-Spiele
+// in die Statistik übernehmen. Autodarts hat keine offizielle Export-Schnittstelle; hier wird
+// dieselbe Schnittstelle genutzt wie von play.autodarts.com. Gespeichert wird nur das
+// Erneuerungs-Token (nie das Passwort), und nur der Server kann es lesen.
+//
+// Aktionen (POST, JSON):
+//   { action: 'status' }                       → Verbindung des angemeldeten Spielers
+//   { action: 'code', email }                  → Autodarts schickt einen Anmeldecode per Mail
+//   { action: 'verify', email, code }          → Code prüfen, verbinden, erste Spiele holen
+//   { action: 'login', email, password }       → wie verify, mit Passwort statt Code
+//   { action: 'sync' }                         → neue Spiele holen
+//   { action: 'disconnect', purge? }           → Verbindung trennen (purge: übernommene Spiele löschen)
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { adminClient, cors, json, publishableKey } from '../_shared/util.ts';
+
+type Any = Record<string, any>;
+const AUTH = 'https://api.autodarts.com/auth/v1';
+const AS = 'https://api.autodarts.com/as/v0';
+const CLIENT = 'autodarts-play';
+const PAGE = 50;
+const BUDGET_MS = 90_000;
+/** Beim ersten Abgleich höchstens so viele Spiele zurück (danach nur neue) */
+const FIRST_MAX = 400;
+
+class AdError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+let lastCall = 0;
+
+async function call(url: string, init: RequestInit = {}): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastCall + 250 - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastCall = Date.now();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 20_000);
+    try {
+      const r = await fetch(url, {
+        ...init, signal: ctl.signal,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Origin: 'https://play.autodarts.com', Referer: 'https://play.autodarts.com/', ...(init.headers ?? {}) },
+      });
+      if ((r.status === 429 || r.status >= 500) && attempt < 3) {
+        const ra = Number(r.headers.get('Retry-After'));
+        await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra, 15) * 1000 : 1200 * 2 ** attempt);
+        continue;
+      }
+      return r;
+    } finally { clearTimeout(timer); }
+  }
+}
+
+/** Anmelde-Schnittstelle von Autodarts; Fehler als verständlicher Text */
+async function auth(path: string, body: Any): Promise<Any> {
+  const r = await call(`${AUTH}${path}`, { method: 'POST', body: JSON.stringify({ ...body, client_id: CLIENT }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const code = j?.error?.code ?? j?.error ?? '';
+    const msg = ({
+      invalid_credentials: 'E-Mail oder Passwort stimmt nicht.',
+      invalid_code: 'Der Code stimmt nicht oder ist abgelaufen.',
+      invalid_otp: 'Der Code stimmt nicht oder ist abgelaufen.',
+      expired_code: 'Der Code ist abgelaufen. Bitte einen neuen anfordern.',
+      disabled_account: 'Dieses Autodarts-Konto ist gesperrt.',
+      invalid_grant: 'Die Verbindung zu Autodarts ist abgelaufen. Bitte neu verbinden.',
+    } as Record<string, string>)[code] ?? (j?.error?.message || j?.error_description || `Autodarts antwortet mit Fehler ${r.status}`);
+    throw new AdError(msg, r.status === 401 || r.status === 400 ? 400 : 502);
+  }
+  return j;
+}
+
+const claims = (jwt: string): Any => {
+  try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; }
+};
+
+async function api(path: string, token: string, params?: Record<string, string | number>): Promise<any> {
+  const q = params ? '?' + new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString() : '';
+  const r = await call(`${AS}${path}${q}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new AdError(`Autodarts antwortet mit Fehler ${r.status} bei ${path}`, 502);
+  return r.json();
+}
+
+// ------------------------------------------------------------------ Auswertung eines Spiels
+const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const listOf = (x: any): any[] => (Array.isArray(x) ? x : Array.isArray(x?.items) ? x.items : Array.isArray(x?.matches) ? x.matches : Array.isArray(x?.data) ? x.data : []);
+
+/** Index des eigenen Spielers in einem Spiel (nach Autodarts-Benutzer, sonst nach Name) */
+function myIndex(players: Any[], userId: string, names: string[]): number {
+  const lc = names.map(s => s.trim().toLowerCase()).filter(Boolean);
+  let i = players.findIndex(p => [p.userId, p.user?.id, p.user_id].includes(userId));
+  if (i < 0) i = players.findIndex(p => lc.includes(String(p.name ?? p.user?.name ?? '').trim().toLowerCase()));
+  return i;
+}
+
+/** Wert für Spieler i aus einer Liste je Spieler (nach Index oder playerId) */
+function forPlayer(arr: any, i: number, pid?: string): Any | null {
+  if (!Array.isArray(arr)) return null;
+  return arr.find((s: Any) => pid && (s?.playerId === pid || s?.player_id === pid)) ?? arr[i] ?? null;
+}
+
+/**
+ * X01-Werte im Format der App (wie Training und Liga):
+ * pts/darts Punkte und Darts, f9p/f9d erste neun Darts je Leg, n100 100–139, n140 140–179, n180,
+ * coH/coD Checkouts und Darts aufs Doppel, hi höchstes Checkout, best wenigste Darts in einem gewonnenen Leg.
+ */
+export function summarize(stats: Any, i: number, pid?: string) {
+  const ms = forPlayer(stats.matchStats ?? stats.stats ?? stats.playerStats, i, pid);
+  if (!ms || !n(ms.dartsThrown)) return null;
+  const games: Any[] = Array.isArray(stats.games) ? stats.games : Array.isArray(stats.legs) ? stats.legs : [];
+  // Darts je gewonnenem Leg: aus den Leg-Werten, sonst aus den Aufnahmen
+  const legDarts: number[] = [];
+  let legsW = 0;
+  for (const g of games) {
+    const winIdx = g.winner ?? g.winnerIndex;
+    const won = (g.winnerPlayerId != null && pid != null) ? g.winnerPlayerId === pid : winIdx === i;
+    if (!won) continue;
+    legsW++;
+    const ls = forPlayer(g.stats ?? g.legStats ?? g.playerStats, i, pid);
+    let d = n(ls?.dartsThrown);
+    if (!d && Array.isArray(g.turns)) {
+      d = g.turns.filter((t: Any) => t.playerId === pid || t.player === i || t.playerIndex === i)
+        .reduce((a: number, t: Any) => a + (n(t.dartsThrown) || (Array.isArray(t.throws) ? t.throws.length : 3)), 0);
+    }
+    if (d) legDarts.push(d);
+  }
+  const legsP = games.length || n(ms.legs) || n(ms.legsPlayed);
+  const f9p = n(ms.first9Score), f9avg = n(ms.first9Average);
+  const f9d = f9p && f9avg ? Math.round((f9p * 3) / f9avg) : Math.min(n(ms.dartsThrown), 9 * Math.max(1, legsP));
+  return {
+    pts: n(ms.score) || Math.round((n(ms.average) * n(ms.dartsThrown)) / 3),
+    darts: n(ms.dartsThrown),
+    f9p: f9p || Math.round((f9avg * f9d) / 3), f9d,
+    n100: n(ms.plus100), n140: n(ms.plus140) + n(ms.plus170), n180: n(ms.total180),
+    coH: n(ms.checkoutsHit) || legsW, coD: n(ms.checkouts),
+    hi: n(ms.checkoutPoints), best: legDarts.length ? Math.min(...legDarts) : 0,
+    legsW: legsW || n(ms.checkoutsHit), legsP,
+  };
+}
+
+const localDay = (iso: string) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+
+// ------------------------------------------------------------------ Abgleich
+async function accessToken(db: SupabaseClient, link: Any): Promise<string> {
+  let t: Any;
+  try { t = await auth('/refresh', { refresh_token: link.refresh_token }); }
+  catch (e) {
+    if (e instanceof AdError && e.status === 400) {
+      await db.from('autodarts_links').update({ refresh_token: null }).eq('player_id', link.player_id);
+      throw new AdError('Die Verbindung zu Autodarts ist abgelaufen. Bitte unter Konto neu verbinden.', 409);
+    }
+    throw e;
+  }
+  // Autodarts gibt bei jeder Erneuerung ein neues Token aus; das alte gilt danach nicht mehr
+  if (t.refresh_token) await db.from('autodarts_links').update({ refresh_token: t.refresh_token }).eq('player_id', link.player_id);
+  return t.access_token;
+}
+
+async function sync(db: SupabaseClient, link: Any, names: string[]) {
+  const deadline = Date.now() + BUDGET_MS;
+  const token = await accessToken(db, link);
+  const { data: have } = await db.from('autodarts_games').select('id').eq('player_id', link.player_id);
+  const known = new Set((have ?? []).map(r => r.id as string));
+  const first = known.size === 0;
+  const res = { added: 0, skipped: 0, seen: 0, partial: false, errors: [] as string[] };
+
+  for (let page = 0; ; page++) {
+    const list = await api('/matches/filter', token, { size: PAGE, page, sort: '-finished_at', variant: 'X01' });
+    const items = listOf(list);
+    if (!items.length) break;
+    let reachedKnown = false;
+    for (const m of items) {
+      if (Date.now() > deadline) { res.partial = true; break; }
+      const id = `ad:${m.id}`;
+      res.seen++;
+      if (known.has(id)) { reachedKnown = true; continue; }
+      if (String(m.variant ?? 'X01').toUpperCase() !== 'X01' || !(m.finishedAt ?? m.finished_at)) { res.skipped++; continue; }
+      try {
+        const st = await api(`/matches/${m.id}/stats`, token);
+        if (!st) { res.skipped++; continue; }
+        const players: Any[] = st.players ?? m.players ?? [];
+        const i = myIndex(players, link.ad_user, names);
+        if (i < 0) { res.skipped++; continue; }
+        const me = players[i];
+        const s = summarize(st, i, me?.id);
+        if (!s) { res.skipped++; continue; }
+        const opp = players.filter((_, k) => k !== i).map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
+        const winner = st.winner ?? m.winner;
+        const settings = st.settings ?? m.settings ?? {};
+        const finished = m.finishedAt ?? m.finished_at ?? st.finishedAt;
+        const { error } = await db.from('autodarts_games').upsert({
+          id, player_id: link.player_id, played_at: finished, played_on: localDay(finished),
+          base_score: n(settings.baseScore) || null, opponent: opp || null,
+          kind: players.length <= 1 ? 'solo' : (m.type ?? st.type ?? null),
+          won: players.length > 1 ? winner === i : null, legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
+          summary: s,
+        }, { onConflict: 'id' });
+        if (error) res.errors.push(error.message); else { res.added++; known.add(id); }
+      } catch (e) { res.errors.push(e instanceof Error ? e.message : String(e)); }
+    }
+    if (res.partial || reachedKnown || items.length < PAGE || (first && res.seen >= FIRST_MAX)) break;
+    if (list?.total_pages != null && page + 1 >= list.total_pages) break;
+  }
+  return res;
+}
+
+// ------------------------------------------------------------------ Einstieg
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const caller = createClient(Deno.env.get('SUPABASE_URL')!, publishableKey(), {
+      global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } }, auth: { persistSession: false },
+    });
+    const { data: who } = await caller.rpc('whoami');
+    if (!who?.player) return json({ error: 'Bitte mit deinem Spielerkonto anmelden' }, 401);
+    const pid = who.player as string;
+    const body = await req.json().catch(() => ({})) as Any;
+    const db = adminClient();
+    const { data: me } = await db.from('players').select('name, aliases').eq('id', pid).single();
+    const names = [me?.name ?? '', ...(me?.aliases ?? [])];
+    const { data: link } = await db.from('autodarts_links').select('*').eq('player_id', pid).maybeSingle();
+    const status = (l: Any | null) => l ? { connected: !!l.refresh_token, name: l.ad_name, last_sync: l.last_sync, last_result: l.last_result } : { connected: false };
+
+    switch (body.action) {
+      case 'status': return json(status(link));
+
+      case 'code': {
+        const email = String(body.email ?? '').trim();
+        if (!email.includes('@')) return json({ error: 'Bitte die E-Mail-Adresse deines Autodarts-Kontos eingeben' }, 400);
+        await auth('/login/otp', { email });
+        return json({ sent: true });
+      }
+
+      case 'verify': case 'login': {
+        const email = String(body.email ?? '').trim();
+        const t = body.action === 'verify'
+          ? await auth('/login/otp/verify', { email, code: String(body.code ?? '').trim() })
+          : await auth('/login', { username: email, password: String(body.password ?? '') });
+        if (!t.refresh_token || !t.access_token) throw new AdError('Autodarts hat keine Anmeldung zurückgegeben', 502);
+        const c = claims(t.access_token);
+        const row = { player_id: pid, ad_user: c.sub, ad_name: c.preferred_username ?? c.name ?? email, refresh_token: t.refresh_token, connected_at: new Date().toISOString() };
+        // dasselbe Autodarts-Konto darf nur an einem Spieler hängen
+        const { data: other } = await db.from('autodarts_links').select('player_id').eq('ad_user', c.sub).neq('player_id', pid).maybeSingle();
+        if (other) return json({ error: 'Dieses Autodarts-Konto ist schon mit einem anderen Spieler verbunden' }, 409);
+        const { error } = await db.from('autodarts_links').upsert(row, { onConflict: 'player_id' });
+        if (error) throw error;
+        const fresh = { ...link, ...row };
+        const r = await runSync(db, fresh, names);
+        return json({ ...status({ ...fresh, ...r.saved }), result: r.result });
+      }
+
+      case 'sync': {
+        if (!link?.refresh_token) return json({ error: 'Kein Autodarts-Konto verbunden' }, 409);
+        if (link.last_sync && Date.now() - Date.parse(link.last_sync) < 60_000) return json({ ...status(link), skipped: 'gerade erst abgeglichen' });
+        const r = await runSync(db, link, names);
+        return json({ ...status({ ...link, ...r.saved }), result: r.result });
+      }
+
+      case 'disconnect': {
+        if (link?.refresh_token) await call(`${AUTH}/logout`, { method: 'POST', body: JSON.stringify({ refresh_token: link.refresh_token }) }).catch(() => {});
+        await db.from('autodarts_links').delete().eq('player_id', pid);
+        if (body.purge) await db.from('autodarts_games').delete().eq('player_id', pid);
+        return json({ connected: false });
+      }
+    }
+    return json({ error: 'Unbekannte Aktion' }, 400);
+  } catch (e) {
+    if (e instanceof AdError) return json({ error: e.message }, e.status);
+    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+  }
+});
+
+async function runSync(db: SupabaseClient, link: Any, names: string[]) {
+  const { data: fresh } = await db.from('autodarts_links').select('*').eq('player_id', link.player_id).single();
+  const result = await sync(db, fresh ?? link, names);
+  const saved = { last_sync: new Date().toISOString(), last_result: result };
+  await db.from('autodarts_links').update(saved).eq('player_id', link.player_id);
+  return { result, saved };
+}

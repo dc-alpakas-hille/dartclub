@@ -9,6 +9,7 @@ Installierbare Web-App (PWA) für Android, iPhone/iPad, Mac und Windows.
 - **Live:** laufende Spiele auf allen Geräten, Zuschauer-Modus für Fernseher (6-stelliger Code)
 - **Sicherung:** nächtlich verschlüsselt, siehe [docs/BACKUP.md](docs/BACKUP.md)
 - **Statistik:** jede Aufnahme wird einzeln gespeichert; Trend, Ø, First 9, Checkout-Quote, Ligawerte zuschaltbar
+- **Autodarts:** jeder Spieler kann unter Konto sein Autodarts-Konto verbinden (Code per Mail oder Passwort, gespeichert wird nur eine Anmeldung); die X01-Spiele von dort erscheinen in der Statistik als „Autodarts“
 - **Offline:** funktioniert ohne Netz und lädt Änderungen später hoch; mehrere Tablets sehen Änderungen sofort
 
 ## Aufbau
