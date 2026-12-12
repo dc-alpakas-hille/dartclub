@@ -59,8 +59,17 @@ function x01FromStats(rows: Any[]) {
   };
 }
 
+/** Werte je Leg in Spielreihenfolge: Darts, Punkte, gewonnen, Checkout */
+function legsFromStats(rows: Any[]) {
+  const legNo = (r: Any) => Number(r.legNr ?? r.legNo ?? r.leg ?? r.legNumber ?? NaN);
+  return rows.filter(r => r.type === 'LEG').map((r, i) => ({ r, i }))
+    .sort((a, b) => (legNo(a.r) - legNo(b.r)) || a.i - b.i)
+    .map(({ r }) => ({ d: Number(r.dartsTotal) || 0, s: Number(r.scoreTotal) || 0, w: !!r.won, co: r.won ? Number(r.checkoutMax) || null : null }));
+}
+const sideStats = (rows: Any[]) => ({ ...x01FromStats(rows), legs: legsFromStats(rows) });
+
 async function runSync(db: SupabaseClient, deadline: number) {
-  const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
+  const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
   const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
   const { data: players } = await db.from('players').select('id, name, archived, aliases');
   const byName = new Map<string, string>();
@@ -134,11 +143,13 @@ async function runSync(db: SupabaseClient, deadline: number) {
     }
   }
 
-  // Zweiter Durchgang: Ligawerte je gespieltem Spieltag (nur Einzel, nur eigene Spieler)
+  // Zweiter Durchgang: Ligawerte je gespieltem Spieltag (Einzel zusammengefasst je Spieler)
+  // und jedes Einzel und Doppel für sich (liga_games, für „Bestes Einzel / Doppel“)
   for (const { t, B, ev, me, p } of todo) {
     try {
-      const { data: done } = await db.from('threek_synced').select('match_id').eq('event_id', ev);
-      const seen = new Set((done ?? []).map(d => Number(d.match_id)));
+      const { data: done } = await db.from('threek_synced').select('match_id, games_done').eq('event_id', ev);
+      // Spieltage von vor liga_games (games_done = false) werden einmal erneut abgerufen
+      const seen = new Set((done ?? []).filter(d => d.games_done).map(d => Number(d.match_id)));
       const finished = (p.matches ?? []).filter((m: Any) => m.statusCd === 'FINISH' && !m.byeHome && !m.byeAway && !seen.has(m.id))
         .sort((a: Any, b: Any) => String(a.endDate ?? a.datePlanned).localeCompare(String(b.endDate ?? b.datePlanned)));
       for (const m of finished) {
@@ -147,26 +158,42 @@ async function runSync(db: SupabaseClient, deadline: number) {
         const side = m.participantHome.id === me ? 'participantHome' : 'participantGuest';
         const opp = side === 'participantHome' ? m.participantGuest : m.participantHome;
         const report: Any[] = await get(`${B}/event/${ev}/match/${m.id}/report`);
-        const games = report.filter(g => g.matchTypeCd === 'EZ' && g.statusCd === 'FINISH');
+        const oside = side === 'participantHome' ? 'participantGuest' : 'participantHome';
+        // Einzel (EZ) und Doppel (Paarung „A & B“ bei 3K)
+        const isDbl = (g: Any) => nm(g[side]?.displayName ?? '').includes(' & ');
+        const games = report.filter(g => g.statusCd === 'FINISH' && (g.matchTypeCd === 'EZ' || isDbl(g)));
         const stats = await pool(games, 1, async g => {
-          const name = nm(g[side]?.displayName ?? '');
+          const name = nm(g[side]?.displayName ?? ''), oname = nm(g[oside]?.displayName ?? '');
           const s = await get(`${B}/event/${ev}/match/${g.id}/statistics`);
-          return { name, rows: (s.statistics ?? []).filter((r: Any) => nm(r.displayName) === name) };
+          const all: Any[] = s.statistics ?? [];
+          return { g, name, oname, dbl: isDbl(g), rows: all.filter(r => nm(r.displayName) === name), orows: all.filter(r => nm(r.displayName) === oname) };
         });
         const per = new Map<string, Any[]>();
-        for (const s of stats) if (s.name) per.set(s.name, [...(per.get(s.name) ?? []), ...s.rows]);
+        for (const s of stats) if (s.name && !s.dbl) per.set(s.name, [...(per.get(s.name) ?? []), ...s.rows]);
         const day = String(m.endDate ?? iso(m.datePlanned) ?? '').slice(0, 10);
+        const label = `${m.round?.name ?? 'Ligaspiel'} · ${side === 'participantHome' ? 'gegen' : 'bei'} ${nm(opp?.displayName ?? '')}`;
+        for (const s of stats) {
+          if (!s.name || !s.rows.some(r => r.type === 'MATCH')) continue;
+          const pids: string[] = [];
+          for (const n of s.name.split(' & ').map(nm)) { const pid = byName.get(n.toLowerCase()); if (pid) pids.push(pid); else unknown.add(n); }
+          if (!pids.length) continue;
+          const { error } = await db.from('liga_games').upsert({
+            id: `3k:${s.g.id}`, event_id: ev, match_id: m.id, team_id: t.id, played_on: day, kind: s.dbl ? 'doppel' : 'einzel',
+            players: pids, names: s.name, opponent: s.oname, label, summary: sideStats(s.rows), opp: s.orows.length ? sideStats(s.orows) : null,
+          }, { onConflict: 'id' });
+          if (error) res.errors.push(error.message); else res.games++;
+        }
         for (const [name, rows] of per) {
           const pid = byName.get(name.toLowerCase());
           if (!pid) { unknown.add(name); continue; }
           const { error } = await db.from('liga_stats').upsert({
             id: `3k:${m.id}:${pid}`, player_id: pid, team_id: t.id, played_on: day, summary: x01FromStats(rows),
-            label: `${m.round?.name ?? 'Ligaspiel'} · ${side === 'participantHome' ? 'gegen' : 'bei'} ${nm(opp?.displayName ?? '')}`,
+            label,
             games: rows.filter(r => r.type === 'MATCH').length,
           }, { onConflict: 'id' });
           if (error) res.errors.push(error.message); else res.ligaRows++;
         }
-        await db.from('threek_synced').upsert({ match_id: m.id, event_id: ev });
+        await db.from('threek_synced').upsert({ match_id: m.id, event_id: ev, games_done: true });
         res.matches++;
         } catch (e) {
           // Spieltag beim nächsten Lauf erneut versuchen

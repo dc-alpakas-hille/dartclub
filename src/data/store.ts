@@ -9,7 +9,7 @@ import { del, get, set } from 'idb-keyval';
 import { summarize, winnerOf, legsOf } from '../domain/engine';
 import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
 import type { Appearance, RuleCtx } from '../domain/rules';
-import type { Game, GameType, Summary } from '../domain/types';
+import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
 
@@ -23,6 +23,10 @@ export interface ClubEvent { id: string; title: string; startsAt: string; endsAt
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
+/** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
+export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
+/** Einzelnes Einzel oder Doppel aus 3K */
+export interface LigaGame { id: string; eventId: number; teamId: string | null; date: string; kind: 'einzel' | 'doppel'; players: string[]; names: string; opponent: string; label: string | null; s: LigaSide; opp: LigaSide | null }
 export interface Snapshot { statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
 /** Laufendes Spiel eines Geräts (Live-Ansicht) */
 export interface LiveGame { id: string; tournamentId: string | null; matchKey: string | null; g: Game; updatedAt: string }
@@ -36,6 +40,7 @@ export interface State {
   lineup: Record<string, true>;                     // aufgestellt, Schlüssel: matchId|playerId
   events?: ClubEvent[]; eventRsvps?: Record<string, Rsvp>;   // Vereinstermine, Schlüssel: eventId|playerId
   games: GameRow[]; liga: LigaRow[];
+  ligaGames?: LigaGame[];                           // einzelne Einzel/Doppel aus 3K
   tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
   snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
   sync: Record<string, any> | null;
@@ -181,6 +186,11 @@ async function loadGames() {
   S.games = [...fresh, ...S.games.filter(g => !known.has(g.id) && outbox.some(o => o.kind === 'rpc' && (o.args.p as any)?.id === g.id))];
   const liga = await all<any>((a, b) => sb.from('liga_stats').select('*').range(a, b));
   S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label }));
+  // einzelne Spiele: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
+  try {
+    const lg = await all<any>((a, b) => sb.from('liga_games').select('*').order('played_on').range(a, b));
+    S.ligaGames = lg.map(g => ({ id: g.id, eventId: g.event_id, teamId: g.team_id, date: g.played_on, kind: g.kind, players: g.players ?? [], names: g.names, opponent: g.opponent, label: g.label, s: g.summary, opp: g.opp }));
+  } catch { S.ligaGames ??= []; }
 }
 async function loadTournaments() {
   const [ts, rs] = await Promise.all([
