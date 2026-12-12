@@ -6,6 +6,7 @@ import { x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
 import { GN } from './training';
+import { bestPage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
@@ -136,6 +137,7 @@ export function reportPage(back: string, sub = '') {
 
 export function statistikView() {
   if (U.rep) return reportPage('Zurück zur Statistik');
+  if (U.best && player(U.best)) return bestPage(U.best);
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
   if (!q.p) return html`<p class="card">Noch keine Spieler.</p>`;
@@ -179,7 +181,8 @@ export function statistikView() {
   return html`<div class="head"><h2>Statistik</h2>${mode}
       <select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
         ${groups.map(([k, lab]) => { const ps = act.filter(p => p.kind === k); return ps.length ? html`<optgroup label=${lab}>${ps.map(p => html`<option value=${p.id} ?selected=${p.id === q.p}>${p.name}</option>`)}</optgroup>` : nothing; })}
-      </select></div>
+      </select>
+      ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
       ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}</div>
     ${t === 'x01' && pp.kind === 'liga' ? cmp() : nothing}

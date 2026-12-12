@@ -26,7 +26,7 @@ function seed() {
     { id: 'm3', team_id: 'mklc', starts_at: day(9), home: true, opponent: 'DC Börninghausen', venue: null, address: null, competition: 'Pokal' },
   ];
   DB.rsvps = [{ match_id: 'm1', player_id: 'p1', status: 'y' }, { match_id: 'm1', player_id: 'p2', status: 'm' }];
-  DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.tournaments = []; DB.tournament_results = [];
+  DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.liga_games = []; DB.tournaments = []; DB.tournament_results = [];
   DB.devices = [];
   // Mittwochs-Trainingsturnier mit offener Anmeldung
   const wed = new Date(); wed.setDate(wed.getDate() + ((3 - wed.getDay() + 7) % 7));
@@ -52,6 +52,28 @@ function seed() {
     }
   }
   DB.liga_stats = [{ id: 'l1', player_id: 'p0', team_id: 'odl', played_on: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), summary: { pts: 1503, darts: 81, f9p: 170, f9d: 9, n100: 3, n140: 1, n180: 0, coH: 3, coD: 8, hi: 64, best: 21, legsW: 3, legsP: 4 } }];
+  // Einzelne Ligaspiele (Einzel und Doppel) wie aus dem 3K-Abgleich
+  const ago = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const side = (legs: [number, number, boolean, number | null][], x: { f9p: number; n100: number; n140: number; n180: number }) => {
+    const w = legs.filter(l => l[2]);
+    return { pts: legs.reduce((a, l) => a + l[1], 0), darts: legs.reduce((a, l) => a + l[0], 0), f9p: x.f9p, f9d: legs.length * 9, n100: x.n100, n140: x.n140, n180: x.n180,
+      coH: w.length, coD: 0, hi: Math.max(0, ...w.map(l => l[3] ?? 0)), best: w.length ? Math.min(...w.map(l => l[0])) : 0, legsW: w.length, legsP: legs.length,
+      legs: legs.map(([d, s, ok, co]) => ({ d, s, w: ok, co })) };
+  };
+  DB.liga_games = [
+    { id: 'lg1', event_id: 1001, match_id: 1, team_id: 'odl', played_on: ago(20), kind: 'doppel', players: ['p0', 'p1'], names: 'Gerrit & Jonas Brandt', opponent: 'Ole Kamp & Timo Rehse', label: 'Spieltag 8 · gegen DSC Warmsen',
+      summary: side([[17, 501, true, 40], [27, 501, true, 8], [21, 461, false, null], [11, 501, true, 56]], { f9p: 1213, n100: 9, n140: 1, n180: 1 }),
+      opp: side([[15, 406, false, null], [27, 453, false, null], [20, 501, true, 60], [12, 264, false, null]], { f9p: 937, n100: 5, n140: 1, n180: 0 }) },
+    { id: 'lg2', event_id: 1001, match_id: 2, team_id: 'odl', played_on: ago(34), kind: 'doppel', players: ['p0', 'p2'], names: 'Gerrit & Sven Hartmann', opponent: 'Paul Vogt & Rico Heine', label: 'Spieltag 6 · bei Steel Kings Minden',
+      summary: side([[21, 501, true, 32], [24, 501, true, 40], [24, 501, true, 16]], { f9p: 760, n100: 4, n140: 1, n180: 0 }),
+      opp: side([[21, 380, false, null], [24, 441, false, null], [21, 402, false, null]], { f9p: 640, n100: 2, n140: 0, n180: 0 }) },
+    { id: 'lg3', event_id: 1001, match_id: 1, team_id: 'odl', played_on: ago(20), kind: 'einzel', players: ['p0'], names: 'Gerrit', opponent: 'Ole Kamp', label: 'Spieltag 8 · gegen DSC Warmsen',
+      summary: side([[18, 501, true, 64], [21, 501, true, 40], [18, 430, false, null], [24, 501, true, 20]], { f9p: 850, n100: 6, n140: 2, n180: 0 }),
+      opp: side([[18, 371, false, null], [21, 420, false, null], [21, 501, true, 36], [24, 455, false, null]], { f9p: 730, n100: 4, n140: 1, n180: 0 }) },
+    { id: 'lg4', event_id: 1001, match_id: 2, team_id: 'odl', played_on: ago(34), kind: 'einzel', players: ['p0'], names: 'Gerrit', opponent: 'Rico Heine', label: 'Spieltag 6 · bei Steel Kings Minden',
+      summary: side([[15, 501, true, 81], [27, 420, false, null], [30, 501, true, 32], [27, 380, false, null], [24, 501, true, 40]], { f9p: 820, n100: 5, n140: 2, n180: 1 }),
+      opp: side([[15, 280, false, null], [24, 501, true, 40], [30, 430, false, null], [27, 501, true, 25], [24, 401, false, null]], { f9p: 760, n100: 4, n140: 1, n180: 0 }) },
+  ];
   DB.app_settings = [{ key: 'club_code', value: 'ALPAKA' }];
   // Beispiel-Ligastatistik (erfundene Spieler)
   const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];
@@ -59,7 +81,7 @@ function seed() {
   const rows = names.map(([n, tm], i) => { const g = 3 + ((i * 7) % 14), k = g * 70, a = 48 + ((i * 13) % 17); return [n, tm, g, Math.round(g * 0.55), 0, g * 2, g, k, Math.round((a * k) / 3), g * 18, Math.round(((a + 4) * g * 18) / 3), g * 2, Math.round(g / 2), i % 3, 60 + i * 9]; });
   DB.league_snapshots = [
     { event_id: 1001, kind: 'statistics', data: { cols, rows }, fetched_at: new Date().toISOString() },
-    { event_id: 1001, kind: 'performance', data: [{ t: 'HS', n: "Highscore '180'", min: 180, max: 180, e: [['Sven Hartmann', 180, 3], ['Ole Kamp', 180, 1]] }, { t: 'HF', n: "Highfinish '100 - 170'", min: 100, max: 170, e: [['Gerrit', 121, 1], ['Paul Vogt', 140, 1]] }] },
+    { event_id: 1001, kind: 'performance', data: [{ t: 'HS', n: "Highscore '180'", min: 180, max: 180, e: [['Sven Hartmann', 180, 3], ['Ole Kamp', 180, 1]] }, { t: 'HF', n: "Highfinish '100 - 170'", min: 100, max: 170, e: [['Gerrit', 121, 1], ['Paul Vogt', 140, 1]] }, { t: 'SGD', n: 'Shortgame Doppel', min: 0, max: 18, e: [['Gerrit & Jonas Brandt', 11, 1], ['Gerrit & Jonas Brandt', 17, 1]] }] },
     { event_id: 1001, kind: 'meta', data: { team: 'DC Alpakas Hille', avg: 52.3, org: 5 } },
   ];
 }
@@ -229,6 +251,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
     for (const tm of DB.team_members.filter(x => x.player_id === f.id)) if (!DB.team_members.some(x => x.team_id === tm.team_id && x.player_id === i.id)) tm.player_id = i.id;
     DB.team_members = DB.team_members.filter(x => x.player_id !== f.id);
     for (const t of ['rsvps', 'game_players', 'visits', 'liga_stats']) for (const r of DB[t] ?? []) if (r.player_id === f.id) r.player_id = i.id;
+    for (const r of DB.liga_games ?? []) r.players = r.players.map((x: string) => (x === f.id ? i.id : x));
     i.aliases = [...(i.aliases ?? []), f.name];
     DB.players = DB.players.filter(x => x.id !== f.id);
     return ok(null);
