@@ -193,6 +193,8 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
         if (!s) { res.skipped++; continue; }
         const oi = players.length === 2 ? 1 - i : -1;
         const os = oi >= 0 ? summarize(st, oi, players[oi]?.id) : null;
+        // abgebrochene Spiele (niemand hat ein Leg gewonnen, z. B. 0:0) nicht übernehmen
+        if (!s.legsW && !(os?.legsW)) { res.skipped++; continue; }
         const opp = humans.map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
         const winner = st.winner ?? m.winner;
         const finished = m.finishedAt ?? m.finished_at ?? st.finishedAt;

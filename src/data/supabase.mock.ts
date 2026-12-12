@@ -385,6 +385,7 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
           opp: { pts: 1823, darts: 100, f9p: 700, f9d: 36, n100: 3, n140: 1, n180: 0, coH: 1, coD: 6, hi: 32, best: 30, legsW: 1, legsP: 4,
           legs: [{ d: 27, s: 460, w: false, co: null }, { d: 30, s: 501, w: true, co: 32 }, { d: 27, s: 441, w: false, co: null }, { d: 12, s: 259, w: false, co: null }] } },
         mk(5, 'Marco_180', true, '3:2', { pts: 2505, darts: 132, f9p: 1003, f9d: 45, n100: 9, n140: 2, n180: 0, coH: 5, coD: 14, hi: 64, best: 21, legsW: 3, legsP: 5 }),
+        mk(1, 'tvwborussia', false, '0:0', { pts: 185, darts: 6, f9p: 185, f9d: 6, n100: 1, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 1 }),
         mk(9, 'steeltip_sam', false, '1:3', { pts: 1630, darts: 93, f9p: 690, f9d: 36, n100: 5, n140: 1, n180: 0, coH: 1, coD: 6, hi: 40, best: 24, legsW: 1, legsP: 4 }),
       ];
       const known = new Set(DB.autodarts_games.map((g: any) => g.id));
