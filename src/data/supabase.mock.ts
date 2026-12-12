@@ -26,7 +26,7 @@ function seed() {
     { id: 'm3', team_id: 'mklc', starts_at: day(9), home: true, opponent: 'DC Börninghausen', venue: null, address: null, competition: 'Pokal' },
   ];
   DB.rsvps = [{ match_id: 'm1', player_id: 'p1', status: 'y' }, { match_id: 'm1', player_id: 'p2', status: 'm' }];
-  DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.liga_games = []; DB.tournaments = []; DB.tournament_results = [];
+  DB.games = []; DB.game_players = []; DB.visits = []; DB.liga_stats = []; DB.liga_games = []; DB.autodarts_games = []; DB.autodarts_links = []; DB.tournaments = []; DB.tournament_results = [];
   DB.devices = [];
   // Mittwochs-Trainingsturnier mit offener Anmeldung
   const wed = new Date(); wed.setDate(wed.getDate() + ((3 - wed.getDay() + 7) % 7));
@@ -364,6 +364,44 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
     if (!p || p.pin !== body.pin) return fail(401, 'PIN falsch');
     p.auth_user ??= 'u-' + p.id; save();
     return tok(p.auth_user);
+  }
+  if (name === 'autodarts') {
+    // Demo: jede E-Mail, Code 123456 (oder irgendein Passwort) verbindet und bringt drei Beispielspiele
+    const pid = curPlayer()?.id;
+    if (!pid) return fail(401, 'Bitte mit deinem Spielerkonto anmelden');
+    DB.autodarts_links ??= []; DB.autodarts_games ??= [];
+    const link = DB.autodarts_links.find((l: any) => l.player_id === pid);
+    const st = (l: any) => l ? { connected: true, name: l.ad_name, last_sync: l.last_sync, last_result: l.last_result } : { connected: false };
+    const okj = (json: any) => ({ ok: true, status: 200, json });
+    if (body.action === 'status') return okj(st(link));
+    if (body.action === 'code') return String(body.email ?? '').includes('@') ? okj({ sent: true }) : fail(400, 'Bitte die E-Mail-Adresse deines Autodarts-Kontos eingeben');
+    if (body.action === 'verify' || body.action === 'login') {
+      if (body.action === 'verify' && String(body.code).trim() !== '123456') return fail(400, 'Der Code stimmt nicht oder ist abgelaufen. (Demo: 123456)');
+      const day = (n: number) => new Date(Date.now() - n * 864e5);
+      const mk = (n: number, opp: string | null, won: boolean | null, legs: string, x: any) => ({ id: `ad:demo-${pid}-${n}`, player_id: pid, played_at: day(n).toISOString(), played_on: day(n).toISOString().slice(0, 10), base_score: 501, opponent: opp, kind: opp ? 'Online' : 'solo', won, legs, summary: x });
+      const games = [
+        mk(2, 'dartfan_77', true, '3:1', { pts: 1915, darts: 96, f9p: 812, f9d: 36, n100: 7, n140: 3, n180: 1, coH: 3, coD: 9, hi: 76, best: 18, legsW: 3, legsP: 4 }),
+        mk(5, null, null, '5:0', { pts: 2505, darts: 132, f9p: 1003, f9d: 45, n100: 9, n140: 2, n180: 0, coH: 5, coD: 14, hi: 64, best: 21, legsW: 5, legsP: 5 }),
+        mk(9, 'Bot Level 6', false, '1:3', { pts: 1630, darts: 93, f9p: 690, f9d: 36, n100: 5, n140: 1, n180: 0, coH: 1, coD: 6, hi: 40, best: 24, legsW: 1, legsP: 4 }),
+      ];
+      const known = new Set(DB.autodarts_games.map((g: any) => g.id));
+      const fresh = games.filter(g => !known.has(g.id));
+      DB.autodarts_games.push(...fresh);
+      const l = { player_id: pid, ad_name: String(body.email).split('@')[0], last_sync: new Date().toISOString(), last_result: { added: fresh.length, skipped: 0, partial: false, errors: [] } };
+      DB.autodarts_links = [...DB.autodarts_links.filter((x: any) => x.player_id !== pid), l]; save();
+      return okj({ ...st(l), result: l.last_result });
+    }
+    if (body.action === 'sync') {
+      if (!link) return fail(409, 'Kein Autodarts-Konto verbunden');
+      link.last_sync = new Date().toISOString(); link.last_result = { added: 0, skipped: 0, partial: false, errors: [] }; save();
+      return okj({ ...st(link), result: link.last_result });
+    }
+    if (body.action === 'disconnect') {
+      DB.autodarts_links = DB.autodarts_links.filter((x: any) => x.player_id !== pid);
+      if (body.purge) DB.autodarts_games = DB.autodarts_games.filter((g: any) => g.player_id !== pid);
+      save(); return okj({ connected: false });
+    }
+    return fail(400, 'Unbekannte Aktion');
   }
   if (name === 'sync-3k') return { ok: true, status: 200, json: { skipped: 'kürzlich abgeglichen' } };
   if (name === 'threek-resolve') {

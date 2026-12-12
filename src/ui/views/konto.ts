@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
 import { logout, registerDevice } from '../../data/auth';
-import { S, flush, isAdmin, isDevice, me, setPin, viewerCode, viewerToken } from '../../data/store';
-import { confirm, pinPad, prompt, rerender, toast } from '../core';
+import { S, autodarts, flush, isAdmin, isDevice, me, rememberAutodarts, setPin, viewerCode, viewerToken, type AdStatus } from '../../data/store';
+import { choose, confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
 import { setTheme, theme, type Theme } from '../theme';
 
@@ -34,6 +34,7 @@ export function kontoView(onSessionChange: () => void) {
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln (T20)</button></div>
         <p class="mut small">Gilt für dieses Gerät. Im Spiel lässt sich jederzeit umschalten.</p></div>
       ${m ? html`<div><button @click=${changePin}>PIN ändern</button></div>` : nothing}
+      ${m ? autodartsPanel() : nothing}
       ${isAdmin() ? html`<div><button @click=${device}>Dieses Gerät als Vereinsgerät einrichten</button></div>` : nothing}
       ${isAdmin() ? viewerPanel() : nothing}
       <div class="small mut">${S.online ? 'Online' : 'Offline'} · ${S.pending ? `${S.pending} Änderungen warten auf Upload` : 'alles hochgeladen'}
@@ -56,4 +57,59 @@ function viewerPanel() {
     <p class="mut small">Für Fernseher oder Bildschirme im Vereinsheim: Der Link zeigt nur die gerade laufenden Spiele, ohne Anmeldung und ohne Bedienung. Nur an Vereinsgeräte weitergeben, nicht öffentlich posten.</p>
     ${V.code ? html`<p>Zuschauer-Code: <b class="vcode">${V.code}</b></p><p class="mut small">Am Fernseher die App-Adresse öffnen, „Nur zuschauen“ wählen und den Code eintippen. Alternativ den Link öffnen.</p>` : nothing}
     ${url ? html`<div class="rs"><a class="btn" href=${url} target="_blank" rel="noopener">Öffnen</a><button @click=${copy}>Link kopieren</button><button class="lnk" @click=${renew}>Neu erzeugen</button></div>` : html`<p class="mut small">Lade …</p>`}</div>`;
+}
+
+/** Eigenes Autodarts-Konto verbinden: Anmeldung per Code aus der Mail (oder Passwort), danach Spiele übernehmen */
+const A = { st: null as AdStatus | null, loading: false, busy: false, step: 'email' as 'email' | 'code' | 'pw', email: '', code: '', pw: '', err: '' };
+const when = (iso?: string | null) => iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr' : 'noch nie';
+const resultText = (r?: AdStatus['last_result']) => !r ? '' : `${r.added} ${r.added === 1 ? 'neues Spiel' : 'neue Spiele'} übernommen${r.partial ? ', weitere folgen beim nächsten Abgleich' : ''}${r.errors?.length ? ` (${r.errors.length} Fehler)` : ''}`;
+
+async function adRun(body: Record<string, unknown>, ok?: (r: AdStatus & { sent?: boolean }) => void) {
+  A.busy = true; A.err = ''; rerender();
+  try { const r = await autodarts(body); ok?.(r); }
+  catch (e) { A.err = (e as Error).message; }
+  finally { A.busy = false; rerender(); }
+}
+const connected = (r: AdStatus) => {
+  A.st = r; A.step = 'email'; A.code = ''; A.pw = '';
+  rememberAutodarts(!!r.connected);
+  if (r.result) toast(resultText(r.result));
+};
+
+function autodartsPanel() {
+  if (!A.st && !A.loading && S.online) { A.loading = true; autodarts({ action: 'status' }).then(r => { A.st = r; rememberAutodarts(!!r.connected); }).catch(e => { A.err = (e as Error).message; }).finally(() => { A.loading = false; rerender(); }); }
+  const mine = (S.ad ?? []).filter(g => g.playerId === S.who?.player).length;
+  const val = (k: 'email' | 'code' | 'pw') => (e: Event) => { A[k] = (e.target as HTMLInputElement).value; };
+  const head = html`<label>Autodarts</label>`;
+  if (!A.st) return html`<div>${head}<p class="mut small">${S.online ? 'Lade …' : 'Nur mit Internet verfügbar.'}</p></div>`;
+  const err = A.err ? html`<p class="small" style="color:var(--r)">${A.err}</p>` : nothing;
+  if (A.st.connected) {
+    const sync = () => adRun({ action: 'sync' }, r => { A.st = { ...A.st!, ...r }; toast(r.skipped ? 'Gerade erst abgeglichen' : resultText(r.result) || 'Abgeglichen'); });
+    const off = async () => {
+      const c = await choose('Autodarts trennen?', 'Die App holt danach keine neuen Spiele mehr aus Autodarts.', [
+        { v: 'keep', l: 'Trennen, Spiele behalten' }, { v: 'purge', l: 'Trennen und übernommene Spiele löschen', cls: 'dang' }]);
+      if (!c) return;
+      await adRun({ action: 'disconnect', purge: c === 'purge' }, r => { A.st = r; rememberAutodarts(false); toast('Autodarts getrennt'); });
+    };
+    return html`<div>${head}
+      <p>Verbunden${A.st.name ? html` als <b>${A.st.name}</b>` : nothing} · ${mine} ${mine === 1 ? 'Spiel' : 'Spiele'} in der Statistik</p>
+      <p class="mut small">Zuletzt abgeglichen: ${when(A.st.last_sync)}${A.st.last_result ? ` · ${resultText(A.st.last_result)}` : ''}. Neue X01-Spiele kommen beim Öffnen der App automatisch dazu (höchstens alle 3 Stunden) und erscheinen in der Statistik als „Autodarts“.</p>
+      ${err}<div class="rs"><button ?disabled=${A.busy} @click=${sync}>${A.busy ? 'Gleiche ab …' : 'Jetzt abgleichen'}</button><button class="lnk dang" ?disabled=${A.busy} @click=${off}>Trennen</button></div></div>`;
+  }
+  const intro = html`<p class="mut small">Verbinde dein Autodarts-Konto, dann kommen deine X01-Spiele von dort (Ø, First 9, Checkouts, 180er) in deine Statistik. Dein Passwort wird nicht gespeichert, nur eine Anmeldung, die du hier jederzeit trennen kannst.${A.st.name ? ' Die letzte Verbindung ist abgelaufen, bitte neu verbinden.' : ''}</p>`;
+  const email = html`<input type="text" inputmode="email" autocomplete="email" placeholder="E-Mail deines Autodarts-Kontos" .value=${A.email} @input=${val('email')}>`;
+  if (A.step === 'code') return html`<div>${head}
+      <p class="small">Autodarts hat einen Code an <b>${A.email}</b> geschickt. Bitte hier eingeben:</p>
+      <input type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Code aus der Mail" .value=${A.code} @input=${val('code')}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') (e.target as HTMLElement).parentElement?.querySelector<HTMLButtonElement>('button.pri')?.click(); }}>
+      ${err}<div class="rs" style="margin-top:8px"><button class="pri" ?disabled=${A.busy} @click=${() => adRun({ action: 'verify', email: A.email, code: A.code }, connected)}>${A.busy ? 'Verbinde und hole Spiele …' : 'Verbinden'}</button>
+        <button class="lnk" ?disabled=${A.busy} @click=${() => { A.step = 'email'; A.err = ''; rerender(); }}>Zurück</button></div></div>`;
+  if (A.step === 'pw') return html`<div>${head}${intro}${email}
+      <input type="password" autocomplete="current-password" placeholder="Autodarts-Passwort" style="margin-top:8px" .value=${A.pw} @input=${val('pw')}>
+      ${err}<div class="rs" style="margin-top:8px"><button class="pri" ?disabled=${A.busy} @click=${() => adRun({ action: 'login', email: A.email, password: A.pw }, connected)}>${A.busy ? 'Verbinde und hole Spiele …' : 'Verbinden'}</button>
+        <button class="lnk" ?disabled=${A.busy} @click=${() => { A.step = 'email'; A.pw = ''; A.err = ''; rerender(); }}>Lieber mit Code aus der Mail</button></div></div>`;
+  return html`<div>${head}${intro}${email}
+    ${err}<div class="rs" style="margin-top:8px"><button class="pri" ?disabled=${A.busy} @click=${() => adRun({ action: 'code', email: A.email }, () => { A.step = 'code'; })}>${A.busy ? 'Sende …' : 'Code per Mail anfordern'}</button>
+      <button class="lnk" ?disabled=${A.busy} @click=${() => { A.step = 'pw'; A.err = ''; rerender(); }}>Mit Passwort anmelden</button></div>
+    <p class="mut small">Meldest du dich bei Autodarts mit Google oder Apple an, nimm den Code per Mail.</p></div>`;
 }

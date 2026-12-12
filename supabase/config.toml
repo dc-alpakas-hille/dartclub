@@ -19,3 +19,7 @@ verify_jwt = false
 # Kalender-Abo: Kalender-Apps rufen ohne Anmeldung ab, geschützt durch den Vereins-Token in der Adresse
 [functions.calendar]
 verify_jwt = false
+
+# Autodarts verbinden und Spiele übernehmen: prüft die Anmeldung selbst
+[functions.autodarts]
+verify_jwt = false

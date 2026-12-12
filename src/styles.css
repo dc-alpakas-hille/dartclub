@@ -3,7 +3,7 @@
    PICTURE: das Werkzeug selbst: Scoreboard mit Ziffernblock, Termine mit hängenden Uhrzeiten
    COLOUR and TYPE: Board-Grün dominant, Board-Rot als Akzent, Schwarz/Weiß; Barlow Condensed für Zahlen, Barlow für Text
    LAYOUT: grünes Kopfband mit Tabs, eine Spalte bis 1100px, Spiel zweispaltig ab 900px */
-:root{color-scheme:light dark;--bg:light-dark(#f4f1ed,#0e0e0e);--card:light-dark(#fff,#1a1a1a);--ink:light-dark(#151515,#f1ece6);--mut:light-dark(#5f5a55,#a39c94);--line:light-dark(#e2dcd5,#2e2b28);--a:light-dark(#b8560c,#f28c2e);--ab:#f08a2b;--as:light-dark(#fcebdc,#33210f);--k:#141414;--g:light-dark(#1d7a44,#4cc47e);--gs:light-dark(#e2f1e7,#15301f);--r:light-dark(#c42727,#f2554f);--rs:light-dark(#fbe6e5,#3a1817);--y:light-dark(#8a5f00,#e7b440);--ys:light-dark(#faf0d6,#352a10)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ed,#0e0e0e);--card:light-dark(#fff,#1a1a1a);--ink:light-dark(#151515,#f1ece6);--mut:light-dark(#5f5a55,#a39c94);--line:light-dark(#e2dcd5,#2e2b28);--a:light-dark(#b8560c,#f28c2e);--ab:#f08a2b;--as:light-dark(#fcebdc,#33210f);--k:#141414;--g:light-dark(#1d7a44,#4cc47e);--gs:light-dark(#e2f1e7,#15301f);--r:light-dark(#c42727,#f2554f);--rs:light-dark(#fbe6e5,#3a1817);--y:light-dark(#8a5f00,#e7b440);--b:light-dark(#2563eb,#60a5fa);--ys:light-dark(#faf0d6,#352a10)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
@@ -79,7 +79,7 @@ table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{text-align:left
 .up{color:var(--g);font-weight:700}.down{color:var(--r);font-weight:700}
 .ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:16px}
-input[type=text],input[type=date]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;width:100%}
+input[type=text],input[type=password],input[type=date]{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;width:100%}
 .team{margin-bottom:14px}.team h3{font-size:26px}.prow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .prow:last-child{border:0}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}

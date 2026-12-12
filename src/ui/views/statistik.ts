@@ -19,6 +19,11 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
     const s = g.pl[pid].summary;
     out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s), gameId: g.id });
   }
+  if (type === 'x01' && only !== 'liga') for (const a of S.ad ?? []) {
+    if (a.playerId !== pid || a.date < from) continue;
+    const vs = a.opponent ? `gegen ${a.opponent}` : 'Solo';
+    out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `${a.baseScore ?? ''} ${vs}${a.legs ? ' · ' + a.legs : ''}`.trim() });
+  }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
     out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined });
@@ -53,13 +58,13 @@ function vereinCols(t: GameType, sample: Rec[]): VCol[] {
 
 function vereinView(t: GameType, from: string) {
   const v = vs(), M = METRIC[t];
-  const src: [string, string][] = [['all', 'Alle'], ['train', 'Training'], ['tour', 'Turniere'], ...(t === 'x01' ? [['liga', 'Liga'] as [string, string]] : [])];
-  if (v.src === 'liga' && t !== 'x01') v.src = 'all';
+  const src: [string, string][] = [['all', 'Alle'], ['train', 'Training'], ['tour', 'Turniere'], ...(t === 'x01' ? [['liga', 'Liga'], ['auto', 'Autodarts']] as [string, string][] : [])];
+  if ((v.src === 'liga' || v.src === 'auto') && t !== 'x01') v.src = 'all';
   const ps = active().filter(p => p.kind !== 'gast');
   const rows = ps.map(p => {
     let l = t === 'x01' && v.src === 'liga' ? recs(p.id, t, from, 'liga') : recs(p.id, t, from, v.src === 'all' ? undefined : 'train');
     if (v.src === 'all' && t === 'x01' && !withLiga()) l = [...l, ...recs(p.id, t, from, 'liga')].sort((a, b) => a.date.localeCompare(b.date));
-    if (v.src === 'train' || v.src === 'tour') l = l.filter(r => r.source === v.src);
+    if (v.src === 'train' || v.src === 'tour' || v.src === 'auto') l = l.filter(r => r.source === v.src);
     return { p, l };
   }).filter(r => r.l.length);
   const sample = rows[0]?.l ?? [];
@@ -79,7 +84,7 @@ function vereinView(t: GameType, from: string) {
   };
   const th = (i: number, l: string) => html`<th class="r"><button class="th" @click=${() => { if (v.sort === i) v.dir = -v.dir; else { v.sort = i; v.dir = -1; } rerender(); }}>${l}${sc === i ? (v.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
   return html`<div class="ctl"><div class="seg">${src.map(([k, l]) => html`<button class=${v.src === k ? 'on' : ''} @click=${() => { v.src = k as any; rerender(); }}>${l}</button>`)}</div></div>
-    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht.${t === 'x01' ? ' Die Checkout-Quote kommt nur aus App-Spielen, weil 3K keine Darts aufs Doppel liefert.' : ''} Spaltenkopf antippen zum Sortieren.</p>
+    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht.${t === 'x01' ? ' Autodarts-Spiele zählen mit, wenn der Spieler sein Konto unter Konto verbunden hat. Die Checkout-Quote kommt aus App- und Autodarts-Spielen, weil 3K keine Darts aufs Doppel liefert.' : ''} Spaltenkopf antippen zum Sortieren.</p>
     ${rows.length ? html`<div class="card lgwrap"><table class="t lgt vt"><thead><tr><th class="r">#</th><th>Spieler</th>${th(-1, 'Einheiten')}${cols.map((c, i) => th(i, c.l))}</tr></thead>
       <tbody>${rows.map((r, k) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${k + 1}</td><td><button class="lnk" @click=${() => { st().p = r.p.id; v.on = false; rerender(); }}>${r.p.name}</button></td>
         <td class="r">${r.l.length}</td>${cols.map((_, i) => html`<td class="r">${show(r, i)}</td>`)}</tr>`)}</tbody></table></div>`
@@ -102,6 +107,7 @@ function drawChart() {
   let h = [y0 + pd, (y0 + y1) / 2, y1 - pd].map(v => `<line x1="${pl}" x2="${W - pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="12" fill="var(--mut)">${fmt(v, M.dec)}</text>`).join('');
   const r = W < 520 ? 3 : 4;
   h += l.map(p => { const cx = X(+parseYmd(p.date)), cy = Y(p.y);
+    if (p.source === 'auto') return `<path d="M${cx} ${cy - r - 1.5}L${cx + r + 1.5} ${cy}L${cx} ${cy + r + 1.5}L${cx - r - 1.5} ${cy}Z" fill="var(--b, #3b82f6)" opacity=".7"/>`;
     return p.source === 'liga' ? `<rect x="${cx - r - 1}" y="${cy - r - 1}" width="${2 * r + 2}" height="${2 * r + 2}" fill="var(--y)" opacity=".85"/>`
       : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="var(--g)" opacity=".55"/>`; }).join('');
   const rg = regression(l);
@@ -174,9 +180,9 @@ export function statistikView() {
   }
   const groups: [string, string][] = [['liga', 'Ligaspieler'], ['mitglied', 'Vereinsmitglieder'], ['gast', 'Gäste heute']];
   const cmp = () => {
-    const tr = recs(q.p!, 'x01', from, 'train'), lg = recs(q.p!, 'x01', from, 'liga');
+    const all = recs(q.p!, 'x01', from, 'train'), tr = all.filter(r => r.source !== 'auto'), ad = all.filter(r => r.source === 'auto'), lg = recs(q.p!, 'x01', from, 'liga');
     const av = (x: Rec[]) => (x.length ? fmt(avg3(x)) : '–');
-    return html`<p class="cmp"><span>Training <b>${av(tr)}</b></span><span>Liga <b>${av(lg)}</b></span><span class="mut">3-Dart-Ø im Zeitraum, Liga aus 3K (${lg.length} ${lg.length === 1 ? "Spiel" : "Spiele"})</span></p>`;
+    return html`<p class="cmp"><span>Training <b>${av(tr)}</b></span>${ad.length ? html`<span>Autodarts <b>${av(ad)}</b></span>` : nothing}<span>Liga <b>${av(lg)}</b></span><span class="mut">3-Dart-Ø im Zeitraum, Liga aus 3K (${lg.length} ${lg.length === 1 ? "Spiel" : "Spiele"})</span></p>`;
   };
   return html`<div class="head"><h2>Statistik</h2>${mode}
       <select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
@@ -188,12 +194,12 @@ export function statistikView() {
     ${t === 'x01' && pp.kind === 'liga' ? cmp() : nothing}
     ${pp.kind === 'gast' ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
     <h3 class="trend">${trend}</h3>
-    <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
+    <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(k => html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
-      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${x.gameId && t === 'x01' ? html`<button class="lnk" title="Ausführliche Auswertung" @click=${() => openReport(x.gameId!)}>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button>` : html`${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}`}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
+      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${x.gameId && t === 'x01' ? html`<button class="lnk" title="Ausführliche Auswertung" @click=${() => openReport(x.gameId!)}>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button>` : html`${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}`}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga', auto: 'Autodarts' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
         ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${() => delGame(x.gameId!, x.date)}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
       ${l.length > 8 ? html`<button class="lnk" @click=${() => { U.stAll = !U.stAll; rerender(); }}>${U.stAll ? 'Nur die letzten 8 zeigen' : `Alle ${l.length} Einheiten zeigen`}</button>` : nothing}
       ${isAdmin() ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>

@@ -22,6 +22,8 @@ export interface Season { event_id: number; team_id: string | null; label: strin
 export interface ClubEvent { id: string; title: string; startsAt: string; endsAt: string | null; location: string | null; details: string | null; rsvp: boolean }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
+/** X01-Spiel aus Autodarts (vom Spieler selbst verbunden) */
+export interface AdGame { id: string; playerId: string; date: string; baseScore: number | null; opponent: string | null; kind: string | null; won: boolean | null; legs: string | null; summary: X01Summary }
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
@@ -41,6 +43,7 @@ export interface State {
   events?: ClubEvent[]; eventRsvps?: Record<string, Rsvp>;   // Vereinstermine, Schlüssel: eventId|playerId
   games: GameRow[]; liga: LigaRow[];
   ligaGames?: LigaGame[];                           // einzelne Einzel/Doppel aus 3K
+  ad?: AdGame[];                                    // X01-Spiele aus Autodarts
   tournaments: Tournament[]; results: Record<string, Record<string, TourResult>>;
   snapshots: Record<string, Snapshot>;              // Schlüssel: Event-ID
   sync: Record<string, any> | null;
@@ -191,6 +194,11 @@ async function loadGames() {
     const lg = await all<any>((a, b) => sb.from('liga_games').select('*').order('played_on').range(a, b));
     S.ligaGames = lg.map(g => ({ id: g.id, eventId: g.event_id, teamId: g.team_id, date: g.played_on, kind: g.kind, players: g.players ?? [], names: g.names, opponent: g.opponent, label: g.label, s: g.summary, opp: g.opp }));
   } catch { S.ligaGames ??= []; }
+  // Autodarts: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
+  try {
+    const ad = await all<any>((a, b) => sb.from('autodarts_games').select('*').order('played_at').range(a, b));
+    S.ad = ad.map(g => ({ id: g.id, playerId: g.player_id, date: g.played_on, baseScore: g.base_score, opponent: g.opponent, kind: g.kind, won: g.won, legs: g.legs, summary: g.summary }));
+  } catch { S.ad ??= []; }
 }
 async function loadTournaments() {
   const [ts, rs] = await Promise.all([
@@ -532,6 +540,36 @@ export async function syncLiga(force = false): Promise<Record<string, any> | nul
     else if (force) { S.sync = r.json.last ?? S.sync; emit(); }
     return r.json;
   } finally { syncing = false; }
+}
+
+// ------------------------------------------------------------------ Autodarts
+export interface AdStatus { connected: boolean; name?: string | null; last_sync?: string | null; last_result?: { added: number; skipped: number; partial: boolean; errors: string[] } | null; result?: AdStatus['last_result']; skipped?: string }
+/** Edge Function autodarts aufrufen (nur mit eigenem Spielerkonto) */
+export async function autodarts(body: Record<string, unknown>): Promise<AdStatus & { sent?: boolean }> {
+  if (!navigator.onLine) throw new Error('Keine Verbindung zum Internet');
+  const { data } = await sb.auth.getSession();
+  if (!data.session) throw new Error('Nicht angemeldet');
+  const r = await invoke('autodarts', body, data.session.access_token);
+  if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
+  if (r.json.result || body.action === 'disconnect') { await loadGames(); emit(); }
+  return r.json;
+}
+
+const AD_KEY = 'dartclub.ad';
+/** Merkt sich auf dem Gerät, dass der Spieler Autodarts verbunden hat (für den Abgleich beim Start) */
+export function rememberAutodarts(on: boolean) { try { if (on) localStorage.setItem(AD_KEY, '0'); else localStorage.removeItem(AD_KEY); } catch { /* egal */ } }
+/** Neue Autodarts-Spiele beim Start holen, höchstens alle 3 Stunden je Gerät; der erste große Abgleich läuft in Etappen */
+export async function autoAutodarts() {
+  let last: string | null = null;
+  try { last = localStorage.getItem(AD_KEY); } catch { return; }
+  if (last === null || !S.who?.player || Date.now() - Number(last) < 3 * 3600e3) return;
+  try { localStorage.setItem(AD_KEY, String(Date.now())); } catch { /* egal */ }
+  for (let i = 0; i < 10; i++) {
+    const r = await autodarts({ action: 'sync' }).catch(() => null);
+    if (!r) return;
+    if (!r.connected) { rememberAutodarts(false); return; }
+    if (!r.result?.partial) return;
+  }
 }
 
 // ------------------------------------------------------------------ Zuschauer-Link (ohne Anmeldung)

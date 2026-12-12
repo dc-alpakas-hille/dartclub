@@ -2,7 +2,7 @@ import { emblem } from './emblem';
 import { html, nothing, render } from 'lit-html';
 import { whoami } from '../data/auth';
 import { configured } from '../data/supabase';
-import { S, flush, loadAll, loadViewer, me, realtime, restore, setToastHook, subscribe, syncLiga } from '../data/store';
+import { S, autoAutodarts, flush, loadAll, loadViewer, me, realtime, restore, setToastHook, subscribe, syncLiga } from '../data/store';
 import { ligenView } from './views/ligen';
 import { U, setRerender, toast } from './core';
 import { kaderView } from './views/kader';
@@ -63,7 +63,7 @@ export async function boot() {
   if (!who) { phase = 'login'; S.who = null; draw(); return; }
   S.who = who; phase = 'app'; draw();
   try { await loadAll(); } catch (e) { if (navigator.onLine) toast('Laden fehlgeschlagen: ' + (e as Error).message); }
-  realtime(); void flush(); void autoSync();
+  realtime(); void flush(); void autoSync(); void autoAutodarts();
 }
 
 /** 3K-Abgleich im Hintergrund; der erste große Abgleich läuft in mehreren Etappen */
