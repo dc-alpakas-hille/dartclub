@@ -99,8 +99,8 @@ const setSession = (s: typeof session) => { session = s; try { localStorage.setI
 const curPlayer = () => DB.players.find(p => p.auth_user === session?.uid && !p.archived);
 const isMember = () => !!curPlayer() || DB.devices.some(d => d.auth_user === session?.uid);
 const isAdmin = () => !!curPlayer()?.is_admin;
-const ok = (data: unknown) => ({ data, error: null });
-const err = (message: string, code = 'P0001') => ({ data: null, error: { message, code } });
+const ok = (data: unknown) => ({ data, error: null, status: 200 });
+const err = (message: string, code = 'P0001') => ({ data: null, error: { message, code }, status: code === '42501' ? 401 : 400 });
 const tokens = new Map<string, string>();
 
 // ------------------------------------------------------------------ Abfragen

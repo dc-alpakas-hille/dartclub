@@ -15,7 +15,7 @@ export default defineConfig({
   define: { __MOCK__: JSON.stringify(mock), __APP_VERSION__: JSON.stringify(`${pkg.version} (${new Date().toISOString().slice(0, 10)})`) },
   plugins: [
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',   // Update erst übernehmen, wenn kein Spiel läuft (siehe src/main.ts)
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'DC Alpakas Hille',

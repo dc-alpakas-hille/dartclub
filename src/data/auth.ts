@@ -1,5 +1,6 @@
 import { anonKey, invoke, sb } from './supabase';
 import { S, clearLocal, emit, type Who } from './store';
+import { classify } from '../lib/net';
 
 const CODE_KEY = 'dartclub.code';
 export const clubCode = () => { try { return localStorage.getItem(CODE_KEY) ?? ''; } catch { return ''; } };
@@ -30,13 +31,12 @@ export async function registerDevice(name: string) {
 }
 
 export async function whoami(): Promise<Who | null> {
-  const { data: s } = await sb.auth.getSession();
-  if (!s.session) return null;
-  const { data, error } = await sb.rpc('whoami');
-  if (error) {
-    if (/fetch|network/i.test(error.message)) return S.who; // offline: letzte Rolle behalten
-    return null;
-  }
+  const { data: s, error: se } = await sb.auth.getSession();
+  // Ohne Netz kann eine abgelaufene Anmeldung nicht erneuert werden. Dann nicht abmelden,
+  // sondern mit der letzten Rolle weiterarbeiten; erneuert wird, sobald wieder Netz da ist.
+  if (!s.session) return se && (!navigator.onLine || classify((se as any).status, se as any) === 'retry') ? S.who : null;
+  const { data, error, status } = await sb.rpc('whoami');
+  if (error) return classify(status, error) === 'retry' ? S.who : null;   // Netz/Server gestört: letzte Rolle behalten
   const w = data as Who;
   return w.player || w.device ? w : null;
 }

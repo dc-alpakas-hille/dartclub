@@ -12,6 +12,7 @@ import type { Appearance, RuleCtx } from '../domain/rules';
 import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
+import { backoff, classify } from '../lib/net';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
 export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
@@ -53,6 +54,8 @@ export interface State {
   live: LiveGame[];                                 // laufende Spiele aller Geräte
   liveErr?: string | null;                          // letzter Fehler beim Senden des eigenen Live-Stands
   online: boolean; pending: number; loadedAt: string | null;
+  failed?: number;                                  // Änderungen, die der Server abgelehnt hat (bleiben auf dem Gerät)
+  authErr?: boolean;                                // Anmeldung abgelaufen, Änderungen warten
 }
 
 export const S: State = {
@@ -63,12 +66,22 @@ export const S: State = {
 // ------------------------------------------------------------------ Benachrichtigung
 const listeners = new Set<() => void>();
 export const subscribe = (f: () => void) => { listeners.add(f); return () => listeners.delete(f); };
-const persist = debounce(() => {
-  const { cur, online, pending, ...rest } = S; void online; void pending;
+/** Zustand sofort in den Gerätespeicher schreiben (z. B. bevor das Tablet in den Ruhezustand geht) */
+export function saveNow() {
+  const { cur, online, pending, failed, authErr, ...rest } = S; void online; void pending; void failed; void authErr;
   set('state', rest).catch(() => {});
   set('cur', cur).catch(() => {});
-}, 400);
-export function emit() { listeners.forEach(f => f()); persist(); liveTick(); }
+}
+const persist = debounce(saveNow, 400);
+/** Änderung melden: erst speichern, dann anzeigen. Ein Fehler in der Anzeige darf das Speichern nie verhindern. */
+export function emit() {
+  persist();
+  try { liveTick(); } catch (e) { console.error(e); }
+  listeners.forEach(f => { try { f(); } catch (e) { console.error(e); } });
+}
+// Laufendes Spiel nicht verlieren, wenn das Tablet gesperrt oder die App geschlossen wird
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 
 export let toastHook: (msg: string) => void = () => {};
 export const setToastHook = (f: (m: string) => void) => { toastHook = f; };
@@ -85,44 +98,89 @@ export const active = () => S.players.filter(p => !p.archived && (p.kind !== 'ga
 export const team = (id: string) => S.teams.find(t => t.id === id);
 
 // ------------------------------------------------------------------ Warteschlange
-type Op =
-  | { id: string; kind: 'rpc'; fn: string; args: Record<string, unknown> }
-  | { id: string; kind: 'upsert'; table: string; row: Record<string, unknown>; onConflict?: string }
-  | { id: string; kind: 'update'; table: string; match: Record<string, unknown>; values: Record<string, unknown> }
-  | { id: string; kind: 'delete'; table: string; match: Record<string, unknown> };
-type NewOp = Op extends infer O ? (O extends Op ? Omit<O, 'id'> : never) : never;
+type Op = { id: string; tries?: number } & (
+  | { kind: 'rpc'; fn: string; args: Record<string, unknown> }
+  | { kind: 'upsert'; table: string; row: Record<string, unknown>; onConflict?: string }
+  | { kind: 'update'; table: string; match: Record<string, unknown>; values: Record<string, unknown> }
+  | { kind: 'delete'; table: string; match: Record<string, unknown> });
+type NewOp = Op extends infer O ? (O extends Op ? Omit<O, 'id' | 'tries'> : never) : never;
+/** Vom Server abgelehnte Änderung: bleibt auf dem Gerät, damit nichts verloren geht */
+type Failed = { op: Op; error: string; at: string };
 
 let outbox: Op[] = [];
+let failed: Failed[] = [];
 let flushing = false;
+let fails = 0;                                      // Fehlversuche in Folge (für die Wartezeit)
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const saveOutbox = () => set('outbox', outbox).catch(() => {});
+const saveFailed = () => set('failed', failed).catch(() => {});
+/** Server gestört: so oft versuchen, danach beiseitelegen, damit der Rest nicht ewig wartet */
+const MAX_SERVER_TRIES = 8;
 
-function isNetworkError(e: { code?: string; message?: string } | null) {
-  return !!e && !e.code && /fetch|network|load failed|timeout/i.test(e.message ?? '');
-}
-
-async function exec(op: Op) {
+async function exec(op: Op): Promise<{ error: { code?: string; message: string } | null; status?: number }> {
   switch (op.kind) {
-    case 'rpc': return (await sb.rpc(op.fn, op.args)).error;
-    case 'upsert': return (await sb.from(op.table).upsert(op.row, { onConflict: op.onConflict })).error;
-    case 'update': return (await sb.from(op.table).update(op.values).match(op.match)).error;
-    case 'delete': return (await sb.from(op.table).delete().match(op.match)).error;
+    case 'rpc': return await sb.rpc(op.fn, op.args);
+    case 'upsert': return await sb.from(op.table).upsert(op.row, { onConflict: op.onConflict });
+    case 'update': return await sb.from(op.table).update(op.values).match(op.match);
+    case 'delete': return await sb.from(op.table).delete().match(op.match);
   }
 }
 
+function retryLater() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => { retryTimer = null; void flush(); }, backoff(++fails));
+}
+
+function park(op: Op, error: string) {
+  failed = [...failed, { op, error, at: new Date().toISOString() }].slice(-200);
+  S.failed = failed.length; saveFailed();
+  toastHook('Konnte nicht gespeichert werden: ' + error + ' (bleibt auf dem Gerät, siehe Konto)');
+}
+
+/**
+ * Warteschlange abarbeiten. Nichts geht verloren:
+ * - kein Netz, Zeitüberschreitung, Server gestört → später nochmal (wachsende Pausen)
+ * - Anmeldung abgelaufen → erneuern und nochmal
+ * - Server lehnt ab → beiseitelegen (Konto → „Nochmal senden“)
+ */
 export async function flush() {
   if (flushing || !S.who) return;
   flushing = true;
   try {
     while (outbox.length) {
       if (!navigator.onLine) break;
-      const err = await exec(outbox[0]);
-      if (err && isNetworkError(err)) { setTimeout(flush, 15000); break; }
-      if (err) toastHook('Konnte nicht gespeichert werden: ' + err.message);
+      const op = outbox[0];
+      const { error, status } = await exec(op);
+      if (error) {
+        const kind = classify(status, error);
+        if (kind === 'auth') {
+          const { error: re } = await sb.auth.refreshSession?.() ?? { error: null };
+          if (re && !S.authErr && classify((re as any).status, re as any) !== 'retry') { S.authErr = true; emit(); }
+          retryLater(); break;
+        }
+        if (kind === 'retry' && (!status || (op.tries = (op.tries ?? 0) + 1) < MAX_SERVER_TRIES)) { saveOutbox(); retryLater(); break; }
+        park(op, error.message);
+      }
+      fails = 0;
+      if (S.authErr) S.authErr = false;
       outbox.shift();
       S.pending = outbox.length; saveOutbox(); emit();
     }
+  } catch (e) {
+    console.error(e); retryLater();
   } finally { flushing = false; }
 }
+
+/** Abgelehnte Änderungen nochmal versuchen (Konto) */
+export function retryFailed() {
+  if (!failed.length) return;
+  outbox.push(...failed.map(f => ({ ...f.op, tries: 0 })));
+  failed = []; S.failed = 0; S.pending = outbox.length;
+  saveFailed(); saveOutbox(); emit(); void flush();
+}
+
+// Sicherheitsnetz: regelmäßig nachsehen, ob noch etwas wartet
+setInterval(() => { if (outbox.length && !flushing && !retryTimer) void flush(); }, 30_000);
 
 function queue(op: NewOp) {
   outbox.push({ ...op, id: uuid() } as Op);
@@ -262,26 +320,66 @@ async function loadSnapshots() {
 const loaders: Record<string, () => Promise<void>> = {
   live: loadLive, players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams, snapshots: loadSnapshots,
 };
+/**
+ * Noch nicht hochgeladene eigene Änderungen nach dem Laden wieder anwenden. Sonst würde z. B. ein gerade
+ * beendetes Turnierspiel kurz aus dem Turnierbaum verschwinden, wenn ein anderes Board ein Ergebnis meldet,
+ * bevor das eigene hochgeladen ist.
+ */
+function reapplyPending() {
+  for (const o of outbox) {
+    if (o.kind === 'rpc') {
+      const a = o.args as any;
+      if (o.fn === 'save_game' && a.p?.result && a.p.tournament_id) {
+        const r = (S.results[a.p.tournament_id] ??= {}), k = a.p.match_key, cur = r[k];
+        if (!cur || cur.la == null) r[k] = { key: k, ...a.p.result, board: cur?.board ?? null, gameId: a.p.id };
+      } else if (o.fn === 'set_rsvp') {
+        const k = a.p_match + '|' + a.p_player; if (a.p_status) S.rsvps[k] = a.p_status; else delete S.rsvps[k];
+      } else if (o.fn === 'set_lineup') {
+        const k = a.p_match + '|' + a.p_player; if (a.p_on) S.lineup[k] = true; else delete S.lineup[k];
+      } else if (o.fn === 'tour_add_entrant') {
+        const t = S.tournaments.find(x => x.id === a.p_tour);
+        if (t && !t.entrants.includes(a.p_player)) {
+          t.entrants = [...t.entrants, a.p_player];
+          t.cfg = { ...t.cfg, pk: true, ...(a.p_partner ? { pairs: { ...t.cfg.pairs, [a.p_player]: a.p_partner } } : {}) };
+        }
+      } else if (o.fn === 'tour_register') {
+        const t = S.tournaments.find(x => x.id === a.p_tour);
+        if (t) t.entrants = a.p_on ? (t.entrants.includes(a.p_player) ? t.entrants : [...t.entrants, a.p_player]) : t.entrants.filter(x => x !== a.p_player);
+      }
+    } else if (o.kind === 'upsert' && o.table === 'tournament_results') {
+      const r = o.row as any, xs = (S.results[r.tournament_id] ??= {});
+      xs[r.match_key] = { ...(xs[r.match_key] ?? { key: r.match_key, la: null, lb: null, board: null }), ...('la' in r ? { la: r.la, lb: r.lb } : {}), board: r.board, pa: r.pa, pb: r.pb };
+    } else if (o.kind === 'update' && o.table === 'tournaments' && (o.values as any).deleted) {
+      S.tournaments = S.tournaments.filter(t => t.id !== o.match.id);
+    } else if (o.kind === 'upsert' && o.table === 'tournaments' && !S.tournaments.some(t => t.id === o.row.id)) {
+      const r = o.row as any;
+      S.tournaments.unshift({ id: r.id, name: r.name, date: r.played_on, cfg: r.config, entrants: r.entrants ?? [], createdBy: r.created_by, status: 'running', kind: null } as Tournament);
+    }
+  }
+}
+
 const pendingRefresh = new Set<string>();
 const doRefresh = debounce(async () => {
   const parts = [...pendingRefresh]; pendingRefresh.clear();
-  try { await Promise.all(parts.map(p => loaders[p]())); emit(); } catch { /* nächster Versuch beim nächsten Ereignis */ }
+  try { await Promise.all(parts.map(p => loaders[p]())); reapplyPending(); emit(); } catch { /* nächster Versuch beim nächsten Ereignis */ }
 }, 700);
 export const refresh = (part: keyof typeof loaders) => { pendingRefresh.add(part); doRefresh(); };
 
 export async function loadAll() {
   await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {}), loadLive().catch(() => {})]);
   S.loadedAt = new Date().toISOString();
+  reapplyPending();
   emit();
 }
 
 /** Zustand aus dem Gerätespeicher holen (für Start ohne Netz) */
 export async function restore() {
   try {
-    const [st, cur, ob] = await Promise.all([get('state'), get('cur'), get('outbox')]);
+    const [st, cur, ob, fl] = await Promise.all([get('state'), get('cur'), get('outbox'), get('failed')]);
     if (st) Object.assign(S, st);
     if (cur) S.cur = cur;
     if (ob) { outbox = ob; S.pending = outbox.length; }
+    if (fl) { failed = fl; S.failed = failed.length; }
   } catch { /* Gerätespeicher nicht verfügbar */ }
 }
 export async function clearLocal() { outbox = []; await Promise.all([del('state'), del('cur'), del('outbox')]); }
@@ -296,11 +394,26 @@ export function realtime() {
   channel = sb.channel('club');
   for (const [table, part] of map)
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => refresh(part));
-  channel.subscribe();
+  // Nach einem Verbindungsabbruch neu verbunden: Was in der Zwischenzeit passiert ist, kam nicht an → alles nachladen
+  let was = false;
+  channel.subscribe((st: string) => { if (st === 'SUBSCRIBED') { if (was) resync(); was = true; } });
 }
 
-addEventListener('online', () => { S.online = true; emit(); void flush(); });
+/** Alles nachladen, z. B. nach einem WLAN-Aussetzer (Ergebnisse anderer Boards) */
+export function resync() {
+  if (!S.who || !navigator.onLine) return;
+  for (const p of Object.keys(loaders) as (keyof typeof loaders)[]) refresh(p);
+}
+
+addEventListener('online', () => { S.online = true; emit(); fails = 0; void flush(); resync(); });
 addEventListener('offline', () => { S.online = false; emit(); });
+// Tablet war im Ruhezustand: hochladen und nachladen
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  void flush();
+  if (hiddenAt && Date.now() - hiddenAt > 30_000) resync();
+});
 
 // ------------------------------------------------------------------ Aktionen
 export function setRsvp(matchId: string, pid: string, status: Rsvp | null) {

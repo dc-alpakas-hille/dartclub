@@ -46,7 +46,8 @@ function shell() {
     ${loggedIn && !m?.mustChange ? html`<nav class="wrap tabs">${TABS.map(([k, l]) => html`<a href="#${k}" class=${v === k ? 'on' : ''}>${l}${k === 'training' && S.cur ? html`<i class="live" aria-label="Spiel läuft"></i>` : nothing}${k === 'live' && S.live.length ? html`<b class="lcount">${S.live.length}</b>` : nothing}</a>`)}</nav>` : nothing}
     </header>
     ${__MOCK__ ? html`<div class="demo">Vorschau mit Beispieldaten, nichts wird an einen Server geschickt · Vereinscode ALPAKA · PIN 1234</div>` : nothing}
-    ${loggedIn && (!S.online || S.pending) ? html`<div class="demo">${S.online ? `${S.pending} Änderungen werden hochgeladen …` : `Offline${S.pending ? ` · ${S.pending} Änderungen warten` : ''} · alles wird später hochgeladen`}</div>` : nothing}
+    ${loggedIn && S.authErr ? html`<div class="demo">Anmeldung abgelaufen · ${S.pending} Änderungen sind sicher auf dem Gerät gespeichert · <button class="lnk" @click=${() => location.reload()}>Neu laden und anmelden</button></div>` : nothing}
+    ${loggedIn && !S.authErr && (!S.online || S.pending) ? html`<div class="demo">${S.online ? `${S.pending} Änderungen werden hochgeladen …` : `Offline${S.pending ? ` · ${S.pending} Änderungen warten` : ''} · alles wird später hochgeladen`}</div>` : nothing}
     <main class="wrap ${phase === 'app' && (v === 'ligen' || (v === 'statistik' && U.vs?.on)) ? 'wide' : ''}" id="view">${body}</main>`;
 }
 
@@ -59,7 +60,18 @@ function fitKpis() {
 }
 
 function draw() {
-  render(shell(), document.getElementById('app')!);
+  const root = document.getElementById('app')!;
+  try { render(shell(), root); }
+  catch (e) {
+    // Anzeige-Fehler: Daten und laufendes Spiel bleiben gespeichert, nur diese Ansicht ist kaputt
+    console.error(e);
+    root.replaceChildren();
+    render(html`<section class="card login"><h2>Da ist etwas schiefgelaufen</h2>
+      <p>Keine Sorge: Spielstand und Ergebnisse sind auf dem Gerät gespeichert.</p>
+      <p class="mut small">${String((e as Error)?.message ?? e)}</p>
+      <p><button @click=${() => { location.hash = '#training'; draw(); }}>Zum Spiel</button> <button @click=${() => location.reload()}>Neu laden</button></p></section>`, root);
+    return;
+  }
   fitKpis();
   if (phase === 'app' && route() === 'statistik') afterStatRender();
 }
