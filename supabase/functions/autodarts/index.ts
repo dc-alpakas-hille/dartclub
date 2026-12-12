@@ -1,5 +1,5 @@
 // Autodarts: eigenes Konto verbinden (Anmeldung per E-Mail-Code oder Passwort) und X01-Spiele
-// in die Statistik übernehmen. Autodarts hat keine offizielle Export-Schnittstelle; hier wird
+// (nur 501 gegen echte Gegner, also ohne Bots und Solo) in die Statistik übernehmen. Autodarts hat keine offizielle Export-Schnittstelle; hier wird
 // dieselbe Schnittstelle genutzt wie von play.autodarts.com. Gespeichert wird nur das
 // Erneuerungs-Token (nie das Passwort), und nur der Server kann es lesen.
 //
@@ -20,7 +20,7 @@ const CLIENT = 'autodarts-play';
 const PAGE = 50;
 const BUDGET_MS = 90_000;
 /** Beim ersten Abgleich höchstens so viele Spiele zurück (danach nur neue) */
-const FIRST_MAX = 400;
+const FIRST_MAX = 1000;
 
 class AdError extends Error { constructor(msg: string, public status = 400) { super(msg); } }
 
@@ -174,24 +174,30 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
       res.seen++;
       if (known.has(id)) { reachedKnown = true; continue; }
       if (String(m.variant ?? 'X01').toUpperCase() !== 'X01' || !(m.finishedAt ?? m.finished_at)) { res.skipped++; continue; }
+      // schon an der Liste erkennbar: anderer Startwert oder nur Bots/Solo → ohne Statistik-Abruf überspringen
+      if (m.settings?.baseScore != null && n(m.settings.baseScore) !== 501) { res.skipped++; continue; }
+      if (Array.isArray(m.players) && m.players.length && m.players.filter((p: Any) => !p.cpuPPR && !p.cpu && !p.bot).length < 2) { res.skipped++; continue; }
       try {
         const st = await api(`/matches/${m.id}/stats`, token);
         if (!st) { res.skipped++; continue; }
         const players: Any[] = st.players ?? m.players ?? [];
         const i = myIndex(players, link.ad_user, names);
         if (i < 0) { res.skipped++; continue; }
+        // nur 501 gegen echte Gegner (keine Bots, kein Solo)
+        const settings = { baseScore: st.settings?.baseScore ?? m.settings?.baseScore ?? st.baseScore ?? m.baseScore };
+        const humans = players.filter((p, k) => k !== i && !p.cpuPPR && !p.cpu && !p.bot);
+        if (n(settings.baseScore) !== 501 || !humans.length) { res.skipped++; continue; }
         const me = players[i];
         const s = summarize(st, i, me?.id);
         if (!s) { res.skipped++; continue; }
-        const opp = players.filter((_, k) => k !== i).map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
+        const opp = humans.map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
         const winner = st.winner ?? m.winner;
-        const settings = st.settings ?? m.settings ?? {};
         const finished = m.finishedAt ?? m.finished_at ?? st.finishedAt;
         const { error } = await db.from('autodarts_games').upsert({
           id, player_id: link.player_id, played_at: finished, played_on: localDay(finished),
           base_score: n(settings.baseScore) || null, opponent: opp || null,
-          kind: players.length <= 1 ? 'solo' : (m.type ?? st.type ?? null),
-          won: players.length > 1 ? winner === i : null, legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
+          kind: m.type ?? st.type ?? null,
+          won: winner === i, legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
           summary: s,
         }, { onConflict: 'id' });
         if (error) res.errors.push(error.message); else { res.added++; known.add(id); }

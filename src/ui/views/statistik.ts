@@ -10,19 +10,21 @@ import { bestPage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
+const AD_KEY = 'dartclub.autodarts';
+/** Autodarts-Spiele einbeziehen (Standard: an) */
+const withAd = () => { try { return localStorage.getItem(AD_KEY) !== '0'; } catch { return true; } };
 
 /** Einträge eines Spielers: Training/Turniere aus games, Liga aus liga_stats */
-export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train'): Rec[] {
+export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto'): Rec[] {
   const out: Rec[] = [];
-  if (only !== 'liga') for (const g of S.games) {
+  if (only !== 'liga' && only !== 'auto') for (const g of S.games) {
     if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats) continue;
     const s = g.pl[pid].summary;
     out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s), gameId: g.id });
   }
-  if (type === 'x01' && only !== 'liga') for (const a of S.ad ?? []) {
+  if (type === 'x01' && (only === 'auto' || (only !== 'liga' && withAd()))) for (const a of S.ad ?? []) {
     if (a.playerId !== pid || a.date < from) continue;
-    const vs = a.opponent ? `gegen ${a.opponent}` : 'Solo';
-    out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `${a.baseScore ?? ''} ${vs}${a.legs ? ' · ' + a.legs : ''}`.trim() });
+    out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `gegen ${a.opponent ?? 'Gegner'}${a.legs ? ' · ' + a.legs : ''}` });
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
@@ -62,9 +64,9 @@ function vereinView(t: GameType, from: string) {
   if ((v.src === 'liga' || v.src === 'auto') && t !== 'x01') v.src = 'all';
   const ps = active().filter(p => p.kind !== 'gast');
   const rows = ps.map(p => {
-    let l = t === 'x01' && v.src === 'liga' ? recs(p.id, t, from, 'liga') : recs(p.id, t, from, v.src === 'all' ? undefined : 'train');
+    let l = t === 'x01' && (v.src === 'liga' || v.src === 'auto') ? recs(p.id, t, from, v.src) : recs(p.id, t, from, v.src === 'all' ? undefined : 'train');
     if (v.src === 'all' && t === 'x01' && !withLiga()) l = [...l, ...recs(p.id, t, from, 'liga')].sort((a, b) => a.date.localeCompare(b.date));
-    if (v.src === 'train' || v.src === 'tour' || v.src === 'auto') l = l.filter(r => r.source === v.src);
+    if (v.src === 'train' || v.src === 'tour') l = l.filter(r => r.source === v.src);
     return { p, l };
   }).filter(r => r.l.length);
   const sample = rows[0]?.l ?? [];
@@ -84,7 +86,7 @@ function vereinView(t: GameType, from: string) {
   };
   const th = (i: number, l: string) => html`<th class="r"><button class="th" @click=${() => { if (v.sort === i) v.dir = -v.dir; else { v.sort = i; v.dir = -1; } rerender(); }}>${l}${sc === i ? (v.dir < 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
   return html`<div class="ctl"><div class="seg">${src.map(([k, l]) => html`<button class=${v.src === k ? 'on' : ''} @click=${() => { v.src = k as any; rerender(); }}>${l}</button>`)}</div></div>
-    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht.${t === 'x01' ? ' Autodarts-Spiele zählen mit, wenn der Spieler sein Konto unter Konto verbunden hat. Die Checkout-Quote kommt aus App- und Autodarts-Spielen, weil 3K keine Darts aufs Doppel liefert.' : ''} Spaltenkopf antippen zum Sortieren.</p>
+    <p class="mut small">${rows.length} Spieler mit ${GN[t]}-Einheiten im Zeitraum${t === 'x01' && v.src === 'all' ? ', inkl. Ligaspiele aus 3K' : ''}. Spaß-Spiele zählen nicht.${t === 'x01' ? ' Autodarts-Spiele (501 gegen echte Gegner) zählen mit, wenn der Spieler sein Konto unter Konto verbunden hat und der Schalter „Autodarts einbeziehen“ an ist. Die Checkout-Quote kommt aus App- und Autodarts-Spielen, weil 3K keine Darts aufs Doppel liefert.' : ''} Spaltenkopf antippen zum Sortieren.</p>
     ${rows.length ? html`<div class="card lgwrap"><table class="t lgt vt"><thead><tr><th class="r">#</th><th>Spieler</th>${th(-1, 'Einheiten')}${cols.map((c, i) => th(i, c.l))}</tr></thead>
       <tbody>${rows.map((r, k) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${k + 1}</td><td><button class="lnk" @click=${() => { st().p = r.p.id; v.on = false; rerender(); }}>${r.p.name}</button></td>
         <td class="r">${r.l.length}</td>${cols.map((_, i) => html`<td class="r">${show(r, i)}</td>`)}</tr>`)}</tbody></table></div>`
@@ -180,7 +182,7 @@ export function statistikView() {
   }
   const groups: [string, string][] = [['liga', 'Ligaspieler'], ['mitglied', 'Vereinsmitglieder'], ['gast', 'Gäste heute']];
   const cmp = () => {
-    const all = recs(q.p!, 'x01', from, 'train'), tr = all.filter(r => r.source !== 'auto'), ad = all.filter(r => r.source === 'auto'), lg = recs(q.p!, 'x01', from, 'liga');
+    const tr = recs(q.p!, 'x01', from, 'train').filter(r => r.source !== 'auto'), ad = recs(q.p!, 'x01', from, 'auto'), lg = recs(q.p!, 'x01', from, 'liga');
     const av = (x: Rec[]) => (x.length ? fmt(avg3(x)) : '–');
     return html`<p class="cmp"><span>Training <b>${av(tr)}</b></span>${ad.length ? html`<span>Autodarts <b>${av(ad)}</b></span>` : nothing}<span>Liga <b>${av(lg)}</b></span><span class="mut">3-Dart-Ø im Zeitraum, Liga aus 3K (${lg.length} ${lg.length === 1 ? "Spiel" : "Spiele"})</span></p>`;
   };
@@ -190,7 +192,8 @@ export function statistikView() {
       </select>
       ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
-      ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}</div>
+      ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
+      ${t === 'x01' && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { try { localStorage.setItem(AD_KEY, withAd() ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
     ${t === 'x01' && pp.kind === 'liga' ? cmp() : nothing}
     ${pp.kind === 'gast' ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
     <h3 class="trend">${trend}</h3>
