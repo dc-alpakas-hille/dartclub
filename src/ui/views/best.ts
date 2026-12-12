@@ -4,12 +4,10 @@ import { WD, dShort, fmt, parseYmd } from '../../lib/util';
 import { U, rerender } from '../core';
 
 /**
- * „Bestes Einzel / Doppel“ eines Spielers: das stärkste Ligaspiel aus 3K je Art, aufgebaut wie der
- * Spielbericht (Scoring, Averages, Darts/Ø/Checkouts je Leg), dazu die Doppelpartner und die
- * 3K-Bestleistungen, an denen der Spieler beteiligt war.
+ * „Bestes Einzel / Doppel“ eines Spielers: je Art das stärkste Ligaspiel aus 3K (höchster Ø), aufgebaut
+ * wie der Spielbericht, und getrennt davon das beste Leg über alle Spiele (wenigste Darts).
+ * Dazu die Doppelpartner und die 3K-Bestleistungen, an denen der Spieler beteiligt war.
  */
-type By = 'avg' | 'leg';
-const bq = () => (U.bestQ ??= { by: 'avg' as By });
 
 const avgOf = (s: LigaSide) => (s.darts ? (s.pts / s.darts) * 3 : NaN);
 const f9Of = (s: LigaSide) => (s.f9d ? (s.f9p / s.f9d) * 3 : NaN);
@@ -26,10 +24,37 @@ function partnerOf(g: LigaGame, pid: string) {
   return g.names.split(' & ').find(x => x.toLowerCase() !== me) ?? g.names;
 }
 
-function rank(list: LigaGame[], by: By) {
-  return [...list].filter(g => g.s?.darts).sort((a, b) => by === 'leg'
-    ? bestLeg(a.s) - bestLeg(b.s) || avgOf(b.s) - avgOf(a.s)
-    : avgOf(b.s) - avgOf(a.s) || bestLeg(a.s) - bestLeg(b.s));
+/** Spiele nach Ø, bei Gleichstand das kürzere beste Leg zuerst */
+function rank(list: LigaGame[]) {
+  return [...list].filter(g => g.s?.darts).sort((a, b) => avgOf(b.s) - avgOf(a.s) || bestLeg(a.s) - bestLeg(b.s));
+}
+
+/** Bestes Leg über alle Spiele: wenigste Darts, bei Gleichstand höheres Checkout, dann das neuere */
+function topLeg(list: LigaGame[]) {
+  let top: { g: LigaGame; i: number | null; d: number; s: number | null; co: number | null } | null = null;
+  for (const g of list) {
+    const legs = g.s.legs?.length ? g.s.legs.map((l, i) => ({ ...l, i })).filter(l => l.w && l.d)
+      : g.s.best ? [{ d: g.s.best, s: null, co: null, i: null }] : [];
+    for (const l of legs) {
+      const better = !top || l.d < top.d || (l.d === top.d && ((l.co ?? 0) > (top.co ?? 0) || ((l.co ?? 0) === (top.co ?? 0) && g.date > top.g.date)));
+      if (better) top = { g, i: l.i, d: l.d, s: l.s ?? null, co: l.co ?? null };
+    }
+  }
+  return top;
+}
+
+function legCard(title: string, list: LigaGame[], bestGame: LigaGame | undefined, pid: string) {
+  const t = topLeg(list);
+  if (!t) return nothing;
+  const same = t.g.id === bestGame?.id;
+  return html`<section class="card bleg"><div class="bhead"><h3 class="h3">${title}</h3>${same ? html`<span class="chip y">im besten Spiel</span>` : nothing}</div>
+    <div class="blrow"><div class="num">${t.d}<small> Darts</small></div>
+      <div class="kpis">
+        <div class="card kpi"><span>Ø im Leg</span><div class="num">${t.s ? n((t.s / t.d) * 3) : '–'}</div></div>
+        <div class="card kpi"><span>Checkout</span><div class="num">${t.co ?? '–'}</div></div>
+      </div></div>
+    <div class="mut small">${t.i != null ? `Leg ${t.i + 1} · ` : ''}${WD[parseYmd(t.g.date).getDay()]}, ${dShort(t.g.date)} · gegen ${t.g.opponent}${t.g.kind === 'doppel' ? ` · mit ${partnerOf(t.g, pid)}` : ''}${t.g.label ? ` · ${t.g.label}` : ''}</div>
+  </section>`;
 }
 
 /** Spielbericht eines 3K-Spiels, im Stil von x01Report (beide Seiten, soweit 3K sie liefert) */
@@ -49,7 +74,7 @@ function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: st
     <div class="kpis">
       <div class="card kpi"><span>3-Dart-Ø</span><div class="num">${n(avgOf(g.s))}</div></div>
       <div class="card kpi"><span>First 9</span><div class="num">${n(f9Of(g.s))}</div></div>
-      <div class="card kpi"><span>Bestes Leg</span><div class="num">${g.s.best ? `${g.s.best} Darts` : '–'}</div></div>
+      <div class="card kpi"><span>180er</span><div class="num">${g.s.n180}</div></div>
       <div class="card kpi"><span>Höchstes Finish</span><div class="num">${g.s.hi || '–'}</div></div>
     </div>
     ${tbl('Scoring', ['100+', '140+', '180'], sides.map(([nm, s]) => row(nm, [s.n100, s.n140, s.n180])))}
@@ -63,10 +88,10 @@ function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: st
 }
 
 /** Weitere starke Spiele unter der Karte */
-function moreList(list: LigaGame[], pid: string, by: By) {
+function moreList(list: LigaGame[], pid: string) {
   if (list.length < 2) return nothing;
   return html`<div class="bmore">${list.slice(1, 6).map((g, i) => html`<div class="gm1"><span>${i + 2}. ${dShort(g.date)} · ${g.kind === 'doppel' ? `mit ${partnerOf(g, pid)} · ` : ''}gegen ${g.opponent}</span>
-    <b>${by === 'leg' && g.s.best ? `${g.s.best} Darts · ` : ''}Ø ${n(avgOf(g.s))}</b></div>`)}</div>`;
+    <b>Ø ${n(avgOf(g.s))}</b></div>`)}</div>`;
 }
 
 /** Doppelpartner aus den einzelnen Spielen, sonst aus der Ligastatistik (Paarungen „A & B“) */
@@ -124,18 +149,16 @@ function records(pid: string) {
 }
 
 export function bestPage(pid: string) {
-  const q = bq(), p = player(pid);
+  const p = player(pid);
   const mine = (S.ligaGames ?? []).filter(g => g.players.includes(pid));
-  const ez = rank(mine.filter(g => g.kind === 'einzel'), q.by), dbl = rank(mine.filter(g => g.kind === 'doppel'), q.by);
-  const seg = html`<div class="seg">${([['avg', 'Höchster Ø'], ['leg', 'Kürzestes Leg']] as [By, string][]).map(([k, l]) =>
-    html`<button class=${q.by === k ? 'on' : ''} @click=${() => { q.by = k; rerender(); }}>${l}</button>`)}</div>`;
+  const ez = rank(mine.filter(g => g.kind === 'einzel')), dbl = rank(mine.filter(g => g.kind === 'doppel'));
   const none = !(S.ligaGames ?? []).length;
   return html`<div class="head"><div><button class="lnk" @click=${() => { U.best = null; rerender(); }}>← Zurück zur Statistik</button>
-      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K</div></div>${seg}</div>
+      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div></div>
     ${none ? html`<p class="sync small mut">Die einzelnen Einzel und Doppel kommen beim nächsten 3K-Abgleich dazu (auch alle bisherigen Spieltage der laufenden Saison). Bis dahin siehst du hier die Doppelpartner und Bestleistungen aus der Ligastatistik.</p>` : nothing}
     <div class="bgrid">
-      <div>${gameCard('Bestes Einzel', ez[0], pid, none ? 'Noch keine Einzel übernommen.' : 'Keine Einzel in der Liga.')}${moreList(ez, pid, q.by)}</div>
-      <div>${gameCard('Bestes Doppel', dbl[0], pid, none ? 'Noch keine Doppel übernommen.' : 'Keine Doppel in der Liga.')}${moreList(dbl, pid, q.by)}</div>
+      <div>${legCard('Bestes Leg im Einzel', ez, ez[0], pid)}${gameCard('Bestes Einzel', ez[0], pid, none ? 'Noch keine Einzel übernommen.' : 'Keine Einzel in der Liga.')}${moreList(ez, pid)}</div>
+      <div>${legCard('Bestes Leg im Doppel', dbl, dbl[0], pid)}${gameCard('Bestes Doppel', dbl[0], pid, none ? 'Noch keine Doppel übernommen.' : 'Keine Doppel in der Liga.')}${moreList(dbl, pid)}</div>
     </div>
     ${partners(pid, mine.filter(g => g.kind === 'doppel'))}
     ${records(pid)}`;
