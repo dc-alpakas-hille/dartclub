@@ -151,7 +151,7 @@ export function statistikView() {
     html`<button class=${vs().on === k ? 'on' : ''} @click=${() => { vs().on = k; rerender(); }}>${l}</button>`)}</div>`;
   if (vs().on) {
     const seg2 = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, lab]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${lab}</button>`)}</div>`;
-    return html`<div class="head"><h2>Vereinsstatistik</h2>${mode}</div>
+    return html`<div class="head"><h2>Vereinsstatistik</h2>${mode}<button class="pri" title="Bestes Leg und bestes Spiel aller Spieler" @click=${() => { U.best = q.p; U.bestOvOn = true; rerender(); scrollTo(0, 0); }}>Bestenliste Leg / Spiel</button></div>
       <div class="ctl">${seg2<GameType>(t, Object.entries(GN) as [GameType, string][], x => { q.t = x; vs().sort = 0; })}${seg2<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [365, '1 Jahr'], [0, 'Alles']], x => { q.per = x; })}</div>
       ${vereinView(t, from)}`;
   }
@@ -187,7 +187,7 @@ export function statistikView() {
       <select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
         ${groups.map(([k, lab]) => { const ps = act.filter(p => p.kind === k); return ps.length ? html`<optgroup label=${lab}>${ps.map(p => html`<option value=${p.id} ?selected=${p.id === q.p}>${p.name}</option>`)}</optgroup>` : nothing; })}
       </select>
-      ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
+      ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; U.bestOvOn = false; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
       ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
       ${t === 'x01' && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>

@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { S, player, toggleAd, withAd, type AdSide, type LigaGame, type LigaSide } from '../../data/store';
+import { S, active, player, toggleAd, withAd, type AdSide, type LigaGame, type LigaSide } from '../../data/store';
 import { WD, dShort, fmt, parseYmd } from '../../lib/util';
 import { U, rerender } from '../core';
 
@@ -168,28 +168,71 @@ function records(pid: string) {
 }
 
 /** Ein einzelnes Spiel mit hervorgehobenem Leg (aus „Bestes Leg“ geöffnet) */
-function legPage(g: LigaGame, i: number | null, title: string, pid: string) {
+function legPage(g: LigaGame, i: number | null, title: string, pid: string, game = false) {
   const back = () => { U.bestLeg = null; rerender(); scrollTo(0, 0); };
   const adId = g.id.startsWith('ad:') ? g.id.slice(3) : null;
   requestAnimationFrame(() => document.querySelector('.best .hl')?.scrollIntoView({ block: 'center', inline: 'center' }));
-  return html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zu Bestes Einzel &amp; Doppel</button>
-      <h2>${title}</h2><div class="mut small">${i != null ? `Leg ${i + 1} ist markiert.` : 'Werte je Leg liegen für dieses Spiel nicht vor.'}</div></div></div>
+  return html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zu ${U.bestOvOn ? 'Bestenliste' : 'Bestes Einzel & Doppel'}</button>
+      <h2>${title}</h2><div class="mut small">${game ? `Ø ${n(avgOf(g.s))}` : i != null ? `Leg ${i + 1} ist markiert.` : 'Werte je Leg liegen für dieses Spiel nicht vor.'}</div></div></div>
     ${gameCard(g.kind === 'doppel' ? 'Doppel' : 'Einzel', g, pid, '', i)}
     ${adId ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${adId}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing}`;
+}
+
+/** Spiele eines Spielers für die Auswertung (3K, auf Wunsch mit Autodarts) */
+function gamesOf(pid: string) {
+  const hasAd = (S.ad ?? []).some(a => a.playerId === pid);
+  return [...(S.ligaGames ?? []).filter(g => g.players.includes(pid)), ...(hasAd && withAd() ? adGames(pid) : [])];
+}
+
+type OvSort = 'leg' | 'game' | 'name' | 'n';
+const ov = () => (U.bestOv ??= { kind: 'einzel' as 'einzel' | 'doppel', sort: 'leg' as OvSort, dir: 1 });
+
+/** Bestenliste: alle Spieler mit bestem Leg und bestem Spiel, sortierbar */
+function overview() {
+  const q = ov();
+  const rows = active().filter(p => p.kind !== 'gast').map(p => {
+    const list = rank(gamesOf(p.id).filter(g => g.kind === q.kind));
+    return { p, n: list.length, game: list[0] as LigaGame | undefined, leg: topLeg(list) };
+  }).filter(r => r.n);
+  const val = (r: typeof rows[number]) => q.sort === 'leg' ? (r.leg?.d ?? Infinity) : q.sort === 'game' ? -(r.game ? avgOf(r.game.s) : -Infinity) : q.sort === 'n' ? -r.n : 0;
+  rows.sort((a, b) => q.sort === 'name' ? q.dir * a.p.name.localeCompare(b.p.name, 'de')
+    : (val(a) - val(b)) * q.dir
+      || (q.sort === 'leg' ? (b.game ? avgOf(b.game.s) : 0) - (a.game ? avgOf(a.game.s) : 0) : (a.leg?.d ?? 99) - (b.leg?.d ?? 99))
+      || a.p.name.localeCompare(b.p.name, 'de'));
+  const th = (k: OvSort, l: string, left = false) => html`<th class=${left ? '' : 'r'}><button class="th" @click=${() => { if (q.sort === k) q.dir = -q.dir; else { q.sort = k; q.dir = 1; } rerender(); }}>${l}${q.sort === k ? (q.dir > 0 ? ' ▾' : ' ▴') : ''}</button></th>`;
+  const openLeg = (r: typeof rows[number]) => { if (!r.leg) return; U.best = r.p.id; U.bestLeg = { id: r.leg.g.id, i: r.leg.i, title: `Bestes Leg im ${q.kind === 'doppel' ? 'Doppel' : 'Einzel'} · ${r.p.name}` }; rerender(); scrollTo(0, 0); };
+  const openGame = (r: typeof rows[number]) => { if (!r.game) return; U.best = r.p.id; U.bestLeg = { id: r.game.id, i: null, game: true, title: `Bestes ${q.kind === 'doppel' ? 'Doppel' : 'Einzel'} · ${r.p.name}` }; rerender(); scrollTo(0, 0); };
+  const who = (g: LigaGame, p: string) => `${dShort(g.date)} · ${g.kind === 'doppel' ? `mit ${partnerOf(g, p)} · ` : ''}gegen ${g.opponent}`;
+  return html`<div class="ctl"><div class="seg">${([['einzel', 'Einzel'], ['doppel', 'Doppel']] as const).map(([k, l]) =>
+      html`<button class=${q.kind === k ? 'on' : ''} @click=${() => { q.kind = k; rerender(); }}>${l}</button>`)}</div>
+      ${(S.ad ?? []).length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
+    ${rows.length ? html`<div class="card lgwrap"><table class="t lgt bov"><thead><tr><th class="r">#</th>${th('name', 'Spieler', true)}${th('leg', 'Bestes Leg')}${th('game', 'Bestes Spiel (Ø)')}${th('n', q.kind === 'doppel' ? 'Doppel' : 'Einzel')}</tr></thead>
+      <tbody>${rows.map((r, i) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${i + 1}</td>
+        <td><button class="lnk" title="Alle Werte des Spielers" @click=${() => { U.best = r.p.id; U.bestOvOn = false; rerender(); scrollTo(0, 0); }}>${r.p.name}</button></td>
+        <td class="r">${r.leg ? html`<button class="lnk" title="Zum Leg im Spiel" @click=${() => openLeg(r)}><b>${r.leg.d} Darts</b></button><span class="mut small sub">${who(r.leg.g, r.p.id)}${r.leg.g.id === r.game?.id ? ' · im besten Spiel' : ''}</span>` : '–'}</td>
+        <td class="r">${r.game ? html`<button class="lnk" title="Zum Spiel" @click=${() => openGame(r)}><b>${n(avgOf(r.game.s))}</b></button><span class="mut small sub">${who(r.game, r.p.id)} · ${r.game.s.legsW}:${r.game.opp ? r.game.opp.legsW : lost(r.game.s)}</span>` : '–'}</td>
+        <td class="r">${r.n}</td></tr>`)}</tbody></table></div>
+      <p class="mut small">Bestes Leg = wenigste Darts in einem gewonnenen Leg, bestes Spiel = höchster 3-Dart-Ø, jeweils getrennt ermittelt. Spaltenkopf antippen zum Sortieren, Werte antippen zum Spiel.${q.kind === 'doppel' ? ' Im Doppel zählt das Leg der Paarung für beide Spieler.' : ''}</p>`
+      : html`<p class="card">Noch keine ${q.kind === 'doppel' ? 'Doppel' : 'Einzel'} übernommen.</p>`}`;
 }
 
 export function bestPage(pid: string) {
   const p = player(pid);
   const hasAd = (S.ad ?? []).some(a => a.playerId === pid);
-  const mine = [...(S.ligaGames ?? []).filter(g => g.players.includes(pid)), ...(hasAd && withAd() ? adGames(pid) : [])];
+  const mine = gamesOf(pid);
   const ez = rank(mine.filter(g => g.kind === 'einzel')), dbl = rank(mine.filter(g => g.kind === 'doppel'));
   const none = !(S.ligaGames ?? []).length && !mine.length;
-  const bl = U.bestLeg as { id: string; i: number | null; title: string } | null;
+  const bl = U.bestLeg as { id: string; i: number | null; title: string; game?: boolean } | null;
   const lg = bl && mine.find(g => g.id === bl.id);
-  if (bl && lg) return legPage(lg, bl.i, bl.title, pid);
+  if (bl && lg) return legPage(lg, bl.i, bl.title, pid, !!bl.game);
   if (bl) U.bestLeg = null;
-  return html`<div class="head"><div><button class="lnk" @click=${() => { U.best = null; U.bestLeg = null; rerender(); }}>← Zurück zur Statistik</button>
-      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K${hasAd && withAd() ? ' und Einzel aus Autodarts (501 gegen echte Gegner)' : ''} · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div></div>
+  const back = html`<button class="lnk" @click=${() => { U.best = null; U.bestLeg = null; rerender(); }}>← Zurück zur Statistik</button>`;
+  const mode = html`<div class="seg">${([[false, p?.name ?? 'Spieler'], [true, 'Alle Spieler']] as [boolean, string][]).map(([k, l]) =>
+    html`<button class=${!!U.bestOvOn === k ? 'on' : ''} @click=${() => { U.bestOvOn = k; rerender(); }}>${l}</button>`)}</div>`;
+  if (U.bestOvOn) return html`<div class="head"><div>${back}<h2>Bestenliste</h2><div class="mut small">Alle Spieler · bestes Leg und bestes Spiel aus der Liga (3K)${withAd() && (S.ad ?? []).length ? ' und Autodarts' : ''}</div></div>${mode}</div>
+    ${overview()}`;
+  return html`<div class="head"><div>${back}
+      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K${hasAd && withAd() ? ' und Einzel aus Autodarts (501 gegen echte Gegner)' : ''} · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div>${mode}</div>
     ${hasAd ? html`<div class="ctl"><button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button></div>` : nothing}
     ${none ? html`<p class="sync small mut">Die einzelnen Einzel und Doppel kommen beim nächsten 3K-Abgleich dazu (auch alle bisherigen Spieltage der laufenden Saison). Bis dahin siehst du hier die Doppelpartner und Bestleistungen aus der Ligastatistik.</p>` : nothing}
     <div class="bgrid">
