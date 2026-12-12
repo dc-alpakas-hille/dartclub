@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { logout, registerDevice } from '../../data/auth';
-import { S, autodarts, flush, isAdmin, isDevice, me, rememberAutodarts, setPin, viewerCode, viewerToken, type AdStatus } from '../../data/store';
+import { S, autodarts, flush, isAdmin, isDevice, me, rememberAutodarts, retryFailed, setPin, viewerCode, viewerToken, type AdStatus } from '../../data/store';
 import { choose, confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
 import { setTheme, theme, type Theme } from '../theme';
@@ -39,6 +39,8 @@ export function kontoView(onSessionChange: () => void) {
       ${isAdmin() ? viewerPanel() : nothing}
       <div class="small mut">${S.online ? 'Online' : 'Offline'} · ${S.pending ? `${S.pending} Änderungen warten auf Upload` : 'alles hochgeladen'}
         ${S.pending && S.online ? html` <button class="lnk" @click=${() => flush()}>Jetzt hochladen</button>` : nothing}</div>
+      ${S.failed ? html`<div class="small"><b>${S.failed} ${S.failed === 1 ? 'Änderung wurde' : 'Änderungen wurden'} vom Server abgelehnt</b> und ${S.failed === 1 ? 'ist' : 'sind'} auf diesem Gerät gesichert.
+        <button class="lnk" @click=${() => { retryFailed(); toast('Wird nochmal gesendet'); }}>Nochmal senden</button></div>` : nothing}
       <div><button class="dang" @click=${out}>Abmelden</button></div></section>
     <p class="mut small">Dart-Vereins-App · Version ${__APP_VERSION__}</p>`;
 }

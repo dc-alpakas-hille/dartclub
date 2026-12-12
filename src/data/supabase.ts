@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { fetchWithTimeout } from '../lib/net';
 
 // Versehentliche Leerzeichen/Zeilenumbrüche aus kopierten Werten entfernen
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
@@ -7,6 +8,8 @@ const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.repl
 export const configured = !!(url && key);
 export const sb = createClient(url || 'http://localhost', key || 'missing', {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'dartclub.auth' },
+  // Schlechtes WLAN: Anfragen nach 25 s abbrechen und später wiederholen, statt ewig zu hängen
+  global: { fetch: fetchWithTimeout(25_000) },
 });
 export const anonKey = key ?? '';
 /** Öffentliche Adresse einer Edge Function (z. B. Kalender-Abo) */
