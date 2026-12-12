@@ -73,6 +73,12 @@ function seed() {
     { id: 'lg4', event_id: 1001, match_id: 2, team_id: 'odl', played_on: ago(34), kind: 'einzel', players: ['p0'], names: 'Gerrit', opponent: 'Rico Heine', label: 'Spieltag 6 · bei Steel Kings Minden',
       summary: side([[15, 501, true, 81], [27, 420, false, null], [30, 501, true, 32], [27, 380, false, null], [24, 501, true, 40]], { f9p: 820, n100: 5, n140: 2, n180: 1 }),
       opp: side([[15, 280, false, null], [24, 501, true, 40], [30, 430, false, null], [27, 501, true, 25], [24, 401, false, null]], { f9p: 760, n100: 4, n140: 1, n180: 0 }) },
+    { id: 'lg5', event_id: 1001, match_id: 1, team_id: 'odl', played_on: ago(20), kind: 'einzel', players: ['p1'], names: 'Jonas Brandt', opponent: 'Timo Rehse', label: 'Spieltag 8 · gegen DSC Warmsen',
+      summary: side([[21, 501, true, 40], [24, 501, true, 36], [18, 501, true, 100]], { f9p: 780, n100: 5, n140: 1, n180: 0 }),
+      opp: side([[21, 360, false, null], [24, 410, false, null], [18, 300, false, null]], { f9p: 600, n100: 2, n140: 0, n180: 0 }) },
+    { id: 'lg6', event_id: 1001, match_id: 2, team_id: 'odl', played_on: ago(34), kind: 'einzel', players: ['p2'], names: 'Sven Hartmann', opponent: 'Paul Vogt', label: 'Spieltag 6 · bei Steel Kings Minden',
+      summary: side([[13, 501, true, 121], [27, 450, false, null], [24, 501, true, 40], [30, 501, true, 16]], { f9p: 870, n100: 6, n140: 2, n180: 1 }),
+      opp: side([[12, 290, false, null], [27, 501, true, 20], [24, 420, false, null], [30, 470, false, null]], { f9p: 700, n100: 3, n140: 1, n180: 0 }) },
   ];
   DB.app_settings = [{ key: 'club_code', value: 'ALPAKA' }];
   // Beispiel-Ligastatistik (erfundene Spieler)
