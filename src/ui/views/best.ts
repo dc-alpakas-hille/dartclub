@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { S, player, type LigaGame, type LigaSide } from '../../data/store';
+import { S, player, toggleAd, withAd, type AdSide, type LigaGame, type LigaSide } from '../../data/store';
 import { WD, dShort, fmt, parseYmd } from '../../lib/util';
 import { U, rerender } from '../core';
 
@@ -7,7 +7,18 @@ import { U, rerender } from '../core';
  * „Bestes Einzel / Doppel“ eines Spielers: je Art das stärkste Ligaspiel aus 3K (höchster Ø), aufgebaut
  * wie der Spielbericht, und getrennt davon das beste Leg über alle Spiele (wenigste Darts).
  * Dazu die Doppelpartner und die 3K-Bestleistungen, an denen der Spieler beteiligt war.
+ * Mit „Autodarts einbeziehen“ zählen auch die 501-Spiele aus Autodarts als Einzel.
  */
+
+const side = (x: AdSide): LigaSide => ({ ...x, legs: x.legs ?? [] });
+/** Autodarts-Spiele eines Spielers im Format der Ligaspiele (immer Einzel) */
+function adGames(pid: string): LigaGame[] {
+  const me = player(pid)?.name ?? '';
+  return (S.ad ?? []).filter(a => a.playerId === pid && a.summary?.darts).map(a => ({
+    id: a.id, eventId: 0, teamId: null, date: a.date, kind: 'einzel' as const, players: [pid], names: me,
+    opponent: a.opponent ?? 'Gegner', label: 'Autodarts', s: side(a.summary), opp: a.opp ? side(a.opp) : null,
+  }));
+}
 
 const avgOf = (s: LigaSide) => (s.darts ? (s.pts / s.darts) * 3 : NaN);
 const f9Of = (s: LigaSide) => (s.f9d ? (s.f9p / s.f9d) * 3 : NaN);
@@ -150,11 +161,13 @@ function records(pid: string) {
 
 export function bestPage(pid: string) {
   const p = player(pid);
-  const mine = (S.ligaGames ?? []).filter(g => g.players.includes(pid));
+  const hasAd = (S.ad ?? []).some(a => a.playerId === pid);
+  const mine = [...(S.ligaGames ?? []).filter(g => g.players.includes(pid)), ...(hasAd && withAd() ? adGames(pid) : [])];
   const ez = rank(mine.filter(g => g.kind === 'einzel')), dbl = rank(mine.filter(g => g.kind === 'doppel'));
-  const none = !(S.ligaGames ?? []).length;
+  const none = !(S.ligaGames ?? []).length && !mine.length;
   return html`<div class="head"><div><button class="lnk" @click=${() => { U.best = null; rerender(); }}>← Zurück zur Statistik</button>
-      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div></div>
+      <h2>Bestes Einzel &amp; Doppel</h2><div class="mut small">${p?.name ?? '?'} · Ligaspiele aus 3K${hasAd && withAd() ? ' und Einzel aus Autodarts (501 gegen echte Gegner)' : ''} · bestes Spiel = höchster Ø, bestes Leg = wenigste Darts über alle Spiele</div></div></div>
+    ${hasAd ? html`<div class="ctl"><button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button></div>` : nothing}
     ${none ? html`<p class="sync small mut">Die einzelnen Einzel und Doppel kommen beim nächsten 3K-Abgleich dazu (auch alle bisherigen Spieltage der laufenden Saison). Bis dahin siehst du hier die Doppelpartner und Bestleistungen aus der Ligastatistik.</p>` : nothing}
     <div class="bgrid">
       <div>${legCard('Bestes Leg im Einzel', ez, ez[0], pid)}${gameCard('Bestes Einzel', ez[0], pid, none ? 'Noch keine Einzel übernommen.' : 'Keine Einzel in der Liga.')}${moreList(ez, pid)}</div>
