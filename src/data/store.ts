@@ -23,7 +23,9 @@ export interface ClubEvent { id: string; title: string; startsAt: string; endsAt
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
 export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 /** X01-Spiel aus Autodarts (vom Spieler selbst verbunden) */
-export interface AdGame { id: string; playerId: string; date: string; baseScore: number | null; opponent: string | null; kind: string | null; won: boolean | null; legs: string | null; summary: X01Summary }
+export interface AdGame { id: string; playerId: string; date: string; baseScore: number | null; opponent: string | null; kind: string | null; won: boolean | null; legs: string | null; summary: AdSide; opp: AdSide | null }
+/** Werte einer Seite in einem Autodarts-Spiel; Leg-Liste nur, wenn Autodarts sie liefert */
+export type AdSide = X01Summary & { legs?: LigaSide['legs'] };
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
@@ -197,7 +199,7 @@ async function loadGames() {
   // Autodarts: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
     const ad = await all<any>((a, b) => sb.from('autodarts_games').select('*').order('played_at').range(a, b));
-    S.ad = ad.map(g => ({ id: g.id, playerId: g.player_id, date: g.played_on, baseScore: g.base_score, opponent: g.opponent, kind: g.kind, won: g.won, legs: g.legs, summary: g.summary }));
+    S.ad = ad.map(g => ({ id: g.id, playerId: g.player_id, date: g.played_on, baseScore: g.base_score, opponent: g.opponent, kind: g.kind, won: g.won, legs: g.legs, summary: g.summary, opp: g.opp ?? null }));
   } catch { S.ad ??= []; }
 }
 async function loadTournaments() {
@@ -555,6 +557,10 @@ export async function autodarts(body: Record<string, unknown>): Promise<AdStatus
   return r.json;
 }
 
+const AD_STAT_KEY = 'dartclub.autodarts';
+/** Schalter „Autodarts einbeziehen“ (Statistik und Bestes Einzel / Doppel, je Gerät, Standard an) */
+export const withAd = () => { try { return localStorage.getItem(AD_STAT_KEY) !== '0'; } catch { return true; } };
+export const toggleAd = () => { try { localStorage.setItem(AD_STAT_KEY, withAd() ? '0' : '1'); } catch { /* egal */ } };
 const AD_KEY = 'dartclub.ad';
 /** Merkt sich auf dem Gerät, dass der Spieler Autodarts verbunden hat (für den Abgleich beim Start) */
 export function rememberAutodarts(on: boolean) { try { if (on) localStorage.setItem(AD_KEY, '0'); else localStorage.removeItem(AD_KEY); } catch { /* egal */ } }

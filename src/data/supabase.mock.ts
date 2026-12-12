@@ -380,7 +380,10 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
       const day = (n: number) => new Date(Date.now() - n * 864e5);
       const mk = (n: number, opp: string | null, won: boolean | null, legs: string, x: any) => ({ id: `ad:demo-${pid}-${n}`, player_id: pid, played_at: day(n).toISOString(), played_on: day(n).toISOString().slice(0, 10), base_score: 501, opponent: opp, kind: 'Online', won, legs, summary: x });
       const games = [
-        mk(2, 'dartfan_77', true, '3:1', { pts: 1915, darts: 96, f9p: 812, f9d: 36, n100: 7, n140: 3, n180: 1, coH: 3, coD: 9, hi: 76, best: 18, legsW: 3, legsP: 4 }),
+        { ...mk(2, 'dartfan_77', true, '3:1', { pts: 1915, darts: 96, f9p: 1160, f9d: 36, n100: 7, n140: 3, n180: 1, coH: 3, coD: 9, hi: 100, best: 11, legsW: 3, legsP: 4,
+          legs: [{ d: 27, s: 501, w: true, co: 40 }, { d: 30, s: 420, w: false, co: null }, { d: 28, s: 501, w: true, co: 76 }, { d: 11, s: 501, w: true, co: 100 }] }),
+          opp: { pts: 1823, darts: 100, f9p: 700, f9d: 36, n100: 3, n140: 1, n180: 0, coH: 1, coD: 6, hi: 32, best: 30, legsW: 1, legsP: 4,
+          legs: [{ d: 27, s: 460, w: false, co: null }, { d: 30, s: 501, w: true, co: 32 }, { d: 27, s: 441, w: false, co: null }, { d: 12, s: 259, w: false, co: null }] } },
         mk(5, 'Marco_180', true, '3:2', { pts: 2505, darts: 132, f9p: 1003, f9d: 45, n100: 9, n140: 2, n180: 0, coH: 5, coD: 14, hi: 64, best: 21, legsW: 3, legsP: 5 }),
         mk(9, 'steeltip_sam', false, '1:3', { pts: 1630, darts: 93, f9p: 690, f9d: 36, n100: 5, n140: 1, n180: 0, coH: 1, coD: 6, hi: 40, best: 24, legsW: 1, legsP: 4 }),
       ];

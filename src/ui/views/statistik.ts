@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
 import { METRIC, avg3, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
-import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname } from '../../data/store';
+import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
 import { x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
@@ -10,9 +10,6 @@ import { bestPage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
-const AD_KEY = 'dartclub.autodarts';
-/** Autodarts-Spiele einbeziehen (Standard: an) */
-const withAd = () => { try { return localStorage.getItem(AD_KEY) !== '0'; } catch { return true; } };
 
 /** Einträge eines Spielers: Training/Turniere aus games, Liga aus liga_stats */
 export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto'): Rec[] {
@@ -193,7 +190,7 @@ export function statistikView() {
       ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
       ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
-      ${t === 'x01' && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { try { localStorage.setItem(AD_KEY, withAd() ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
+      ${t === 'x01' && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
     ${t === 'x01' && pp.kind === 'liga' ? cmp() : nothing}
     ${pp.kind === 'gast' ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
     <h3 class="trend">${trend}</h3>

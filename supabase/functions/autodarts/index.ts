@@ -107,22 +107,21 @@ export function summarize(stats: Any, i: number, pid?: string) {
   const ms = forPlayer(stats.matchStats ?? stats.stats ?? stats.playerStats, i, pid);
   if (!ms || !n(ms.dartsThrown)) return null;
   const games: Any[] = Array.isArray(stats.games) ? stats.games : Array.isArray(stats.legs) ? stats.legs : [];
-  // Darts je gewonnenem Leg: aus den Leg-Werten, sonst aus den Aufnahmen
-  const legDarts: number[] = [];
-  let legsW = 0;
+  // Werte je Leg in Spielreihenfolge: Darts, Punkte, gewonnen, Checkout (wie bei den Ligaspielen aus 3K)
+  const legs: { d: number; s: number; w: boolean; co: number | null }[] = [];
   for (const g of games) {
     const winIdx = g.winner ?? g.winnerIndex;
     const won = (g.winnerPlayerId != null && pid != null) ? g.winnerPlayerId === pid : winIdx === i;
-    if (!won) continue;
-    legsW++;
     const ls = forPlayer(g.stats ?? g.legStats ?? g.playerStats, i, pid);
-    let d = n(ls?.dartsThrown);
-    if (!d && Array.isArray(g.turns)) {
-      d = g.turns.filter((t: Any) => t.playerId === pid || t.player === i || t.playerIndex === i)
-        .reduce((a: number, t: Any) => a + (n(t.dartsThrown) || (Array.isArray(t.throws) ? t.throws.length : 3)), 0);
-    }
-    if (d) legDarts.push(d);
+    const turns: Any[] = Array.isArray(g.turns) ? g.turns.filter((t: Any) => t.playerId === pid || t.player === i || t.playerIndex === i) : [];
+    let d = n(ls?.dartsThrown), sc = n(ls?.score);
+    if (!d && turns.length) d = turns.reduce((a: number, t: Any) => a + (n(t.dartsThrown) || (Array.isArray(t.throws) ? t.throws.length : 3)), 0);
+    if (!sc && turns.length) sc = turns.reduce((a: number, t: Any) => a + (t.busted ? 0 : n(t.points ?? t.score)), 0);
+    const co = won ? (n(ls?.checkoutPoints) || n(turns[turns.length - 1]?.points) || null) : null;
+    legs.push({ d, s: sc, w: won, co });
   }
+  const legDarts = legs.filter(l => l.w && l.d).map(l => l.d);
+  const legsW = legs.filter(l => l.w).length;
   const legsP = games.length || n(ms.legs) || n(ms.legsPlayed);
   const f9p = n(ms.first9Score), f9avg = n(ms.first9Average);
   const f9d = f9p && f9avg ? Math.round((f9p * 3) / f9avg) : Math.min(n(ms.dartsThrown), 9 * Math.max(1, legsP));
@@ -134,6 +133,8 @@ export function summarize(stats: Any, i: number, pid?: string) {
     coH: n(ms.checkoutsHit) || legsW, coD: n(ms.checkouts),
     hi: n(ms.checkoutPoints), best: legDarts.length ? Math.min(...legDarts) : 0,
     legsW: legsW || n(ms.checkoutsHit), legsP,
+    // Leg-Liste nur, wenn sie brauchbar ist (Darts je Leg bekannt)
+    ...(legs.length && legs.every(l => l.d) ? { legs } : {}),
   };
 }
 
@@ -190,6 +191,8 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
         const me = players[i];
         const s = summarize(st, i, me?.id);
         if (!s) { res.skipped++; continue; }
+        const oi = players.length === 2 ? 1 - i : -1;
+        const os = oi >= 0 ? summarize(st, oi, players[oi]?.id) : null;
         const opp = humans.map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
         const winner = st.winner ?? m.winner;
         const finished = m.finishedAt ?? m.finished_at ?? st.finishedAt;
@@ -198,7 +201,7 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
           base_score: n(settings.baseScore) || null, opponent: opp || null,
           kind: m.type ?? st.type ?? null,
           won: winner === i, legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
-          summary: s,
+          summary: s, opp: os,
         }, { onConflict: 'id' });
         if (error) res.errors.push(error.message); else { res.added++; known.add(id); }
       } catch (e) { res.errors.push(e instanceof Error ? e.message : String(e)); }
