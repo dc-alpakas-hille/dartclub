@@ -193,8 +193,16 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
         if (!s) { res.skipped++; continue; }
         const oi = players.length === 2 ? 1 - i : -1;
         const os = oi >= 0 ? summarize(st, oi, players[oi]?.id) : null;
-        // abgebrochene Spiele (niemand hat ein Leg gewonnen, z. B. 0:0) nicht übernehmen
-        if (!s.legsW && !(os?.legsW)) { res.skipped++; continue; }
+        // nur fertig gespielte Matches: es gibt einen Sieger, und er hat das Ziel erreicht (z. B. 3 Legs bei „First to 3“).
+        // Abgebrochene Spiele (0:0, 1:0 …) zählen nicht.
+        // Sieger laut Autodarts (Index); fehlt er, zählt nur der Leg-Stand
+        const win = st.winner ?? m.winner;
+        if (typeof win === 'number' && win < 0) { res.skipped++; continue; }
+        const mine = s.legsW, theirs = os?.legsW ?? (s.legsP - s.legsW);
+        const lead = Math.max(mine, theirs), trail = Math.min(mine, theirs);
+        const target = n(st.legs ?? m.legs ?? st.settings?.legs ?? m.settings?.legs ?? m.targetLegs);
+        const sets = n(st.sets ?? m.sets ?? m.targetSets);
+        if (!lead || lead === trail || (!sets && target && lead < target)) { res.skipped++; continue; }
         const opp = humans.map(p => String(p.name ?? p.user?.name ?? 'Gegner')).join(', ');
         const winner = st.winner ?? m.winner;
         const finished = m.finishedAt ?? m.finished_at ?? st.finishedAt;
@@ -202,7 +210,7 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
           id, player_id: link.player_id, played_at: finished, played_on: localDay(finished),
           base_score: n(settings.baseScore) || null, opponent: opp || null,
           kind: m.type ?? st.type ?? null,
-          won: winner === i, legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
+          won: typeof winner === 'number' ? winner === i : s.legsW > (os?.legsW ?? s.legsP - s.legsW), legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
           summary: s, opp: os,
         }, { onConflict: 'id' });
         if (error) res.errors.push(error.message); else { res.added++; known.add(id); }
