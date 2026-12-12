@@ -72,7 +72,7 @@ main{padding:22px 0 60px}
 .tgt{text-align:center;padding:10px}.tgt .num{font-size:clamp(80px,16vw,140px);color:var(--a)}
 .hits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.hits button{min-height:72px;font:700 30px "Barlow Condensed","Arial Narrow",system-ui,sans-serif}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
-.kpi .num{font-size:clamp(26px,3.2vw,36px);white-space:nowrap}.kpi span{font-size:13px;color:var(--mut);display:block}
+.kpi{container-type:inline-size;min-width:0}.kpi .num{font-size:clamp(16px,min(max(26px,3.2vw),calc(205cqi / var(--len,5))),36px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi span{font-size:13px;color:var(--mut);display:block}
 .trend{font-size:clamp(26px,4vw,36px);margin:10px 0 4px}
 .fig{position:relative;height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
 table.t{width:100%;border-collapse:collapse;font-size:15px}.t th{text-align:left;font-size:13px;color:var(--mut);font-weight:600;border-bottom:1px solid var(--line);padding:8px 6px}.t td{border-bottom:1px solid var(--line);padding:9px 6px}.t .r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}

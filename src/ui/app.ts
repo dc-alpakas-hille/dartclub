@@ -50,8 +50,17 @@ function shell() {
     <main class="wrap ${phase === 'app' && (v === 'ligen' || (v === 'statistik' && U.vs?.on)) ? 'wide' : ''}" id="view">${body}</main>`;
 }
 
+/** Kennzahl-Kacheln: Länge des Werts merken, damit lange Werte (z. B. „191 / 41 / 14“) kleiner gesetzt werden und in die Kachel passen */
+function fitKpis() {
+  for (const el of document.querySelectorAll<HTMLElement>('.kpi .num')) {
+    const n = String(el.textContent ?? '').trim().length;
+    if (el.dataset.len !== String(n)) { el.dataset.len = String(n); el.style.setProperty('--len', String(Math.max(n, 5))); }
+  }
+}
+
 function draw() {
   render(shell(), document.getElementById('app')!);
+  fitKpis();
   if (phase === 'app' && route() === 'statistik') afterStatRender();
 }
 
