@@ -96,6 +96,15 @@ function seed() {
   DB.league_snapshots = [
     { event_id: 1001, kind: 'statistics', data: { cols, rows }, fetched_at: new Date().toISOString() },
     { event_id: 1001, kind: 'performance', data: [{ t: 'HS', n: "Highscore '180'", min: 180, max: 180, e: [['Sven Hartmann', 180, 3], ['Ole Kamp', 180, 1]] }, { t: 'HF', n: "Highfinish '100 - 170'", min: 100, max: 170, e: [['Gerrit', 121, 1], ['Paul Vogt', 140, 1]] }, { t: 'SGD', n: 'Shortgame Doppel', min: 0, max: 18, e: [['Gerrit & Jonas Brandt', 11, 1], ['Gerrit & Jonas Brandt', 17, 1]] }] },
+    { event_id: 1001, kind: 'fixtures', data: [
+      { id: 3, nr: 3, r: 'Spieltag 4', d: day(-48, 20, 0), done: true, home: true, opp: 'Bulls Lübbecke', res: [10, 6] },
+      { id: 4, nr: 4, r: 'Spieltag 5', d: day(-41, 20, 0), done: true, home: false, opp: 'DC Rahden', res: [8, 8] },
+      { id: 2, nr: 6, r: 'Spieltag 6', d: day(-34, 20, 0), done: true, home: false, opp: 'Steel Kings Minden', res: null },
+      { id: 5, nr: 7, r: 'Spieltag 7', d: day(-27, 20, 0), done: true, home: true, opp: 'Pfeilwerk Petershagen', res: [5, 11] },
+      { id: 1, nr: 8, r: 'Spieltag 8', d: day(-20, 20, 0), done: true, home: true, opp: 'DSC Warmsen', res: [11, 5] },
+      { id: 6, nr: 9, r: 'Spieltag 9', d: day(3, 20, 0), done: false, home: true, opp: 'DSC Warmsen', res: null },
+      { id: 7, nr: 10, r: 'Spieltag 10', d: day(17, 20, 0), done: false, home: false, opp: 'Bulls Lübbecke', res: null },
+    ] },
     { event_id: 1001, kind: 'meta', data: { team: 'DC Alpakas Hille', avg: 52.3, org: 5 } },
   ];
 }

@@ -102,6 +102,24 @@ function visitsCol(rows: Any[], orows: Any[]) {
   return { none: legRows(rows).length ? 'throws' : 'rows' };
 }
 
+/** Endstand eines Spieltags aus den Feldern von 3K (Paare wie „…Home“/„…Guest“), bevorzugt Spielpunkte vor Legs */
+function matchResult(m: Any): { h: number; g: number; k: string } | null {
+  const pairs: [string, number, number][] = [];
+  for (const src of [m, m.result].filter(x => x && typeof x === 'object')) {
+    for (const k of Object.keys(src)) {
+      const b = k.match(/^(.*)Home$/)?.[1];
+      if (b === undefined) continue;
+      const h = src[k], g = src[b + 'Guest'] ?? src[b + 'Away'];
+      if (typeof h === 'number' && typeof g === 'number') pairs.push([b || 'home', h, g]);
+    }
+  }
+  if (!pairs.length) return null;
+  const rank = (k: string) => [/^(points|result|score|matchPoints)/i, /(game|match|set)s?(won|count)?$/i, /leg/i].findIndex(r => r.test(k));
+  const best = pairs.filter(p => !/^(bye|id|participant|seed|rank)/i.test(p[0]))
+    .sort((a, b) => ((rank(a[0]) + 4) % 4) - ((rank(b[0]) + 4) % 4))[0];
+  return best ? { h: best[1], g: best[2], k: best[0] } : null;
+}
+
 async function runSync(db: SupabaseClient, deadline: number) {
   const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[], visits: 0 };
   const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
@@ -154,6 +172,17 @@ async function runSync(db: SupabaseClient, deadline: number) {
         }, { onConflict: 'id' });
         if (error) res.errors.push(error.message); else res.fixtures++;
       }
+
+      // Alle Spieltage der Mannschaft (gespielt und offen) für den Reiter „Ligen“
+      try {
+        const fixtures = (p.matches ?? []).filter((m: Any) => !m.byeHome && !m.byeAway && m.participantHome && m.participantGuest).map((m: Any) => {
+          const home = m.participantHome.id === me, done = m.statusCd === 'FINISH';
+          const r = done ? matchResult(m) : null;
+          return { id: m.id, nr: m.gameNr ?? null, r: m.round?.name ?? null, d: iso(m.datePlanned) ?? null, e: iso(m.endDate) ?? null, done, home,
+            opp: nm((home ? m.participantGuest : m.participantHome).displayName ?? ''), res: r ? (home ? [r.h, r.g] : [r.g, r.h]) : null, rk: r?.k ?? null };
+        }).sort((a: Any, b: Any) => String(a.d ?? '').localeCompare(String(b.d ?? '')) || (a.nr ?? 0) - (b.nr ?? 0));
+        await db.from('league_snapshots').upsert({ event_id: ev, kind: 'fixtures', team_id: t.id, data: fixtures, fetched_at: new Date().toISOString() }, { onConflict: 'event_id,kind' });
+      } catch { /* Spieltage sind Zusatz, der Abgleich läuft weiter */ }
 
       // Ligaweite Statistik und Bestleistungen
       {
