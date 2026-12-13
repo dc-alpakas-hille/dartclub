@@ -273,7 +273,7 @@ function overview() {
       ${(S.ad ?? []).length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
     ${rows.length ? html`<div class="card lgwrap"><table class="t lgt bov"><thead><tr><th class="r">#</th>${th('name', 'Spieler', true)}${th('leg', 'Bestes Leg')}${th('game', 'Bestes Spiel (Ø)')}${th('n', q.kind === 'doppel' ? 'Doppel' : 'Einzel')}</tr></thead>
       <tbody>${rows.map((r, i) => html`<tr class=${r.p.id === S.who?.player ? 'ours' : ''}><td class="r">${i + 1}</td>
-        <td><button class="lnk" title="Alle Werte des Spielers" @click=${() => { U.best = r.p.id; U.bestOvOn = false; rerender(); scrollTo(0, 0); }}>${r.p.name}</button></td>
+        <td><button class="lnk" title="Alle Werte des Spielers" @click=${() => { U.best = r.p.id; U.bestOvOn = false; U.bestFromOv = true; rerender(); scrollTo(0, 0); }}>${r.p.name}</button></td>
         <td class="r">${r.leg ? html`<button class="lnk" title="Zum Leg im Spiel" @click=${() => openLeg(r)}><b>${r.leg.d} Darts</b></button><span class="mut small sub">${who(r.leg.g, r.p.id)}${r.leg.g.id === r.game?.id ? ' · im besten Spiel' : ''}</span>` : '–'}</td>
         <td class="r">${r.game ? html`<button class="lnk" title="Zum Spiel" @click=${() => openGame(r)}><b>${n(avgOf(r.game.s))}</b></button><span class="mut small sub">${who(r.game, r.p.id)} · ${r.game.s.legsW}:${r.game.opp ? r.game.opp.legsW : lost(r.game.s)}</span>` : '–'}</td>
         <td class="r">${r.n}</td></tr>`)}</tbody></table></div>
@@ -291,9 +291,12 @@ export function bestPage(pid: string) {
   const lg = bl && mine.find(g => g.id === bl.id);
   if (bl && lg) return legPage(lg, bl.i, bl.title, pid, !!bl.game);
   if (bl) U.bestLeg = null;
-  const back = html`<button class="lnk" @click=${() => { U.best = null; U.bestLeg = null; rerender(); }}>← Zurück zur Statistik</button>`;
+  // aus der Bestenliste gekommen: zurück dorthin, sonst zur Statistik
+  const back = !U.bestOvOn && U.bestFromOv
+    ? html`<button class="lnk" @click=${() => { U.bestOvOn = true; U.bestFromOv = false; rerender(); scrollTo(0, 0); }}>← Zurück zur Bestenliste</button>`
+    : html`<button class="lnk" @click=${() => { U.best = null; U.bestLeg = null; U.bestFromOv = false; rerender(); }}>← Zurück zur Statistik</button>`;
   const mode = html`<div class="seg">${([[false, p?.name ?? 'Spieler'], [true, 'Alle Spieler']] as [boolean, string][]).map(([k, l]) =>
-    html`<button class=${!!U.bestOvOn === k ? 'on' : ''} @click=${() => { U.bestOvOn = k; rerender(); }}>${l}</button>`)}</div>`;
+    html`<button class=${!!U.bestOvOn === k ? 'on' : ''} @click=${() => { U.bestOvOn = k; U.bestFromOv = false; rerender(); }}>${l}</button>`)}</div>`;
   if (U.bestOvOn) return html`<div class="head"><div>${back}<h2>Bestenliste</h2><div class="mut small">Alle Spieler · bestes Leg und bestes Spiel aus der Liga (3K)${withAd() && (S.ad ?? []).length ? ' und Autodarts' : ''}</div></div>${mode}</div>
     ${overview()}`;
   return html`<div class="head"><div>${back}
