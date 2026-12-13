@@ -13,7 +13,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 let lastCall = 0;
 
 /** Höflicher Abruf: höchstens etwa 3 Anfragen pro Sekunde, bei „zu viele Anfragen“ (429) warten und erneut versuchen */
-async function get(url: string): Promise<any> {
+async function get(url: string, plain = false): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     const wait = lastCall + 350 - Date.now();
     if (wait > 0) await sleep(wait);
@@ -21,7 +21,11 @@ async function get(url: string): Promise<any> {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 20_000);
     try {
-      const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json', Origin: 'https://portal.3k-darts.com', Referer: 'https://portal.3k-darts.com/' } });
+      // plain: wie ein direkter Aufruf im Browser (ohne Origin/Referer, ohne Zwischenspeicher)
+      const headers: Record<string, string> = plain
+        ? { Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', 'Cache-Control': 'no-cache', Pragma: 'no-cache', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' }
+        : { Accept: 'application/json', Origin: 'https://portal.3k-darts.com', Referer: 'https://portal.3k-darts.com/' };
+      const r = await fetch(url, { signal: ctl.signal, headers, ...(plain ? { cache: 'no-store' as RequestCache } : {}) });
       if ((r.status === 429 || r.status >= 500) && attempt < 4) {
         const ra = Number(r.headers.get('Retry-After'));
         await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra, 20) * 1000 : 1500 * 2 ** attempt);
@@ -256,12 +260,19 @@ const sameName = (a: unknown, b: unknown) => {
 async function fetchVisits(db: SupabaseClient, g: Any, teams: Any[]) {
   const h = teams.find(t => t.id === g.team_id)?.threek_backend ?? teams.find(t => t.threek_event === g.event_id)?.threek_backend;
   if (!h) return { visits: { none: 'rows' }, diag: { host: null } };
-  const st = await get(`https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`);
-  const all: Any[] = st?.statistics ?? [];
-  const rows = all.filter(r => sameName(r.displayName, g.names)), orows = all.filter(r => sameName(r.displayName, g.opponent));
-  const visits = visitsCol(rows, orows);
-  const legs = rows.filter(r => r.type === 'LEG');
-  const diag = { host: h.split('.')[0], rows: all.length, mine: rows.length, legs: legs.length, throws: legs.reduce((a, r) => a + (Array.isArray(r.statisticThrows) ? r.statisticThrows.length : 0), 0) };
+  const url = `https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`;
+  const read = (st: Any) => {
+    const all: Any[] = st?.statistics ?? [];
+    const rows = all.filter(r => sameName(r.displayName, g.names)), orows = all.filter(r => sameName(r.displayName, g.opponent));
+    const legs = rows.filter(r => r.type === 'LEG');
+    const thr = legs.map(r => r.statisticThrows ?? r.throws ?? r.statisticThrowList);
+    return { all, rows, orows, legs, throws: thr.reduce((a: number, t: unknown) => a + (Array.isArray(t) ? t.length : 0), 0), keys: legs[0] ? Object.keys(legs[0]).filter(k => /throw/i.test(k)).join('/') : '' };
+  };
+  let x = read(await get(url)), via = 'app';
+  // 3K liefert die Aufnahmen bei manchen Servern nur so wie im Browser: dann noch einmal ohne Origin und Zwischenspeicher
+  if (x.legs.length && !x.throws) { const y = read(await get(`${url}?_=${Date.now()}`, true)); if (y.throws) { x = y; via = 'browser'; } }
+  const visits = visitsCol(x.rows, x.orows);
+  const diag = { host: h.split('.')[0], rows: x.all.length, mine: x.rows.length, legs: x.legs.length, throws: x.throws, via, keys: x.keys };
   const { error } = await db.from('liga_games').update({ visits }).eq('id', g.id);
   if (error) throw new Error(error.message);
   return { visits, diag };
