@@ -647,6 +647,8 @@ export async function archiveTeam(id: string, on: boolean) {
 }
 
 let syncing = false;
+/** Läuft gerade ein 3K-Abgleich von diesem Gerät (z. B. der automatische beim App-Start)? */
+export const syncBusy = () => syncing;
 /** Stößt den Abgleich mit 3K an. Ohne force läuft er höchstens alle 6 Stunden (prüft der Server). */
 export async function syncLiga(force = false): Promise<Record<string, any> | null> {
   if (syncing || !navigator.onLine || !S.who) return null;
