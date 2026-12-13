@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { S, active, player, toggleAd, withAd, type AdSide, type LigaGame, type LigaSide } from '../../data/store';
+import { S, active, extVisits, player, retryVisits, toggleAd, withAd, type AdSide, type ExtVisit, type LigaGame, type LigaSide } from '../../data/store';
 import { WD, dShort, fmt, parseYmd } from '../../lib/util';
 import { U, rerender } from '../core';
 
@@ -71,8 +71,67 @@ function legCard(title: string, list: LigaGame[], bestGame: LigaGame | undefined
   </section>`;
 }
 
+/** Feld eines Darts lesbar: T20 → T20, S5 → 5, 25 → 25, Bull → Bull */
+const dartTxt = (d: string) => (/^S\d+$/.test(d) ? d.slice(1) : d);
+
+/**
+ * Scoreboard eines Legs, Aufnahme für Aufnahme: je Seite Punkte (mit den einzelnen Darts) und Rest.
+ * Überworfen erkennt es an der Markierung der Quelle oder am Rest (mehr als übrig oder Rest 1).
+ */
+function legBoard(g: LigaGame, l: number, s: ExtVisit[] | undefined, o: ExtVisit[] | undefined) {
+  const cols = [[g.names, s], ...(o?.length ? [[g.opponent, o]] : [])] as [string, ExtVisit[] | undefined][];
+  const lg = (x: LigaSide | null | undefined) => x?.legs?.[l];
+  const won = [lg(g.s)?.w, lg(g.opp)?.w];
+  const rows = cols.map(([, vs]) => {
+    let rest = 501;
+    return (vs ?? []).map(v => {
+      const bust = !!v.b || v.p > rest || rest - v.p === 1;
+      const before = rest;
+      if (!bust) rest -= v.p;
+      return { v, bust, rest, fin: !bust && rest === 0 && before > 0 };
+    });
+  });
+  const n = Math.max(0, ...rows.map(r => r.length));
+  let darts = 0;
+  return html`<div class="rtw"><table class="t sbd aufn"><thead>
+      <tr><th class="dc"></th>${cols.map(([nm], i) => html`<th colspan="2" class=${won[i] ? 'w' : ''}>${nm}${won[i] ? ' ✓' : ''}</th>`)}</tr>
+      <tr><th class="dc">Darts</th>${cols.map(() => html`<th class="r">Aufnahme</th><th class="r">Rest</th>`)}</tr></thead>
+    <tbody><tr><td class="dc"></td>${cols.map(() => html`<td></td><td class="r">501</td>`)}</tr>
+    ${Array.from({ length: n }, (_, r) => {
+      darts += rows.map(x => x[r]?.v.n).find(Boolean) ?? 3;   // Zähler nach der eigenen Seite (Checkout mit 1–2 Darts)
+      return html`<tr><td class="dc">${darts}</td>${rows.map(x => {
+        const c = x[r];
+        if (!c) return html`<td></td><td></td>`;
+        const cls = c.fin ? 'fin' : c.bust ? 'bust' : '';
+        return html`<td class="r ${cls}"><b>${c.bust ? 'Bust' : c.v.p}</b>${c.v.t?.length ? html`<span class="drt">${c.v.t.map(dartTxt).join(' · ')}</span>` : nothing}</td>
+          <td class="r ${c.fin ? 'fin' : ''}">${c.rest}</td>`;
+      })}</tr>`;
+    })}</tbody></table></div>`;
+}
+
+/** Aufnahmen eines Spiels mit Leg-Auswahl (vorgewählt: das markierte Leg) */
+function visitsSection(g: LigaGame, hi: number | null) {
+  const x = extVisits(g.id);
+  const legs = g.s.legs?.length ?? 0;
+  const head = html`<h4 id="aufnahmen">Aufnahmen</h4>`;
+  if (x === undefined) return html`${head}<p class="mut small">Aufnahmen werden geladen …</p>`;
+  if (x === 'err') return html`${head}<p class="mut small">Aufnahmen konnten nicht geladen werden. <button class="lnk" @click=${() => { retryVisits(g.id); rerender(); }}>Nochmal versuchen</button></p>`;
+  const ad = g.id.startsWith('ad:');
+  if (!x.s?.some(l => l.length)) return html`${head}<p class="mut small">${x.pending
+    ? (ad ? 'Die einzelnen Aufnahmen kommen beim nächsten Autodarts-Abgleich dazu (Konto → Autodarts → Jetzt abgleichen).' : 'Die einzelnen Aufnahmen kommen beim nächsten 3K-Abgleich dazu.')
+    : ad ? 'Autodarts liefert für dieses Spiel keine einzelnen Aufnahmen.' : 'Für dieses Ligaspiel hat 3K keine einzelnen Aufnahmen (nicht jeder Verein zählt mit der 3K-Software).'}</p>`;
+  const n = Math.max(legs, x.s.length);
+  const sel = (U.bestSb ??= {}) as Record<string, number>;
+  const key = `${g.id}|${hi}`;   // Auswahl je Ansicht: beim erneuten Öffnen über „Bestes Leg“ wieder das markierte Leg
+  const l = Math.min(sel[key] ?? hi ?? Math.max(0, g.s.legs?.findIndex(y => y.w) ?? 0), n - 1);
+  return html`${head}
+    ${n > 1 ? html`<div class="seg legsel">${Array.from({ length: n }, (_, i) => html`<button class=${l === i ? 'on' : ''} @click=${() => { sel[key] = i; rerender(); }}>Leg ${i + 1}${i === hi ? ' ★' : ''}</button>`)}</div>` : nothing}
+    ${legBoard(g, l, x.s[l], x.o?.[l])}
+    <p class="mut small">Grün = Leg beendet, rot durchgestrichen = überworfen.${hi != null ? ' ★ = markiertes Leg.' : ''}</p>`;
+}
+
 /** Spielbericht eines 3K-Spiels, im Stil von x01Report (beide Seiten, soweit 3K sie liefert) */
-function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: string, hi: number | null = null) {
+function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: string, hi: number | null = null, visits = true) {
   if (!g) return html`<section class="card report best"><h3 class="h3">${title}</h3><p class="mut">${empty}</p></section>`;
   const sides: [string, LigaSide][] = [[g.names, g.s], ...(g.opp ? [[g.opponent, g.opp] as [string, LigaSide]] : [])];
   const legs = Math.max(...sides.map(([, s]) => s.legs?.length ?? 0));
@@ -103,6 +162,7 @@ function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: st
       ${tbl('Ø je Leg', legHead, () => sides.map(([nm, s]) => row(nm, legHead.map((_, i) => { const l = leg(s, i); return l?.d && l.s ? n((l.s / l.d) * 3) : '–'; }))), true)}
       ${tbl('Checkouts je Leg', legHead, () => sides.map(([nm, s]) => row(nm, legHead.map((_, i) => leg(s, i)?.co ?? '–'))), true)}
       <p class="mut small">Darts in Klammern = Leg verloren.</p>` : nothing}
+    ${visits ? visitsSection(g, hi) : nothing}
   </section>`;
 }
 
@@ -171,10 +231,14 @@ function records(pid: string) {
 function legPage(g: LigaGame, i: number | null, title: string, pid: string, game = false) {
   const back = () => { U.bestLeg = null; rerender(); scrollTo(0, 0); };
   const adId = g.id.startsWith('ad:') ? g.id.slice(3) : null;
-  requestAnimationFrame(() => document.querySelector('.best .hl')?.scrollIntoView({ block: 'center', inline: 'center' }));
+  // markierte Spalte in den Leg-Tabellen sichtbar machen, ohne die Seite zu verschieben (oben steht das Leg im Detail)
+  requestAnimationFrame(() => document.querySelectorAll<HTMLElement>('.best .rtw').forEach(w => { const c = w.querySelector<HTMLElement>('.hl'); if (c) w.scrollLeft = c.offsetLeft - w.clientWidth / 2 + c.offsetWidth / 2; }));
   return html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zu ${U.bestOvOn ? 'Bestenliste' : 'Bestes Einzel & Doppel'}</button>
       <h2>${title}</h2><div class="mut small">${game ? `Ø ${n(avgOf(g.s))}` : i != null ? `Leg ${i + 1} ist markiert.` : 'Werte je Leg liegen für dieses Spiel nicht vor.'}</div></div></div>
-    ${gameCard(g.kind === 'doppel' ? 'Doppel' : 'Einzel', g, pid, '', i)}
+    ${i != null ? html`<section class="card report best"><div class="bhead"><h3 class="h3">Leg im Detail</h3>${g.s.legs?.[i] ? html`<span class="chip y">Leg ${i + 1} · ${g.s.legs[i].d} Darts</span>` : nothing}</div>
+      <div class="mut small">${WD[parseYmd(g.date).getDay()]}, ${dShort(g.date)} · ${g.names} gegen ${g.opponent}${g.label ? ` · ${g.label}` : ''}</div>
+      ${visitsSection(g, i)}</section>` : nothing}
+    ${gameCard(g.kind === 'doppel' ? 'Doppel' : 'Einzel', g, pid, '', i, i == null)}
     ${adId ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${adId}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing}`;
 }
 

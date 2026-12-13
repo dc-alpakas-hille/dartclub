@@ -98,6 +98,45 @@ function forPlayer(arr: any, i: number, pid?: string): Any | null {
   return arr.find((s: Any) => pid && (s?.playerId === pid || s?.player_id === pid)) ?? arr[i] ?? null;
 }
 
+/** Eine Aufnahme: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, – für daneben) */
+export type Visit = { p: number; n: number; b?: 1; t?: string[] };
+
+/** Name eines Darts aus Autodarts (segment.name, sonst aus Feld und Multiplikator) */
+export function dartName(x: Any): string {
+  const sg = x?.segment ?? x;
+  const num = n(sg?.number), mul = sg?.multiplier;
+  const nm = String(sg?.name ?? '').trim();
+  if (nm) {
+    if (/^(m|miss|outside|out)/i.test(nm) && !/^m?25$/i.test(nm)) return '–';
+    if (/^(bull|db|d25|50)$/i.test(nm)) return 'Bull';
+    if (/^(25|s25|sb)$/i.test(nm)) return '25';
+    return nm.toUpperCase();
+  }
+  if (mul == null || !n(mul) || !num) return '–';
+  if (num === 25) return n(mul) === 2 ? 'Bull' : '25';
+  return `${n(mul) === 3 ? 'T' : n(mul) === 2 ? 'D' : 'S'}${num}`;
+}
+
+export function visitOf(t: Any): Visit {
+  const throws: Any[] = Array.isArray(t.throws) ? t.throws : [];
+  const p = n(t.points ?? t.score ?? t.roundScore);
+  const nd = n(t.dartsThrown) || n(t.darts) || throws.length || 3;
+  return { p: t.busted ? 0 : p, n: nd, ...(t.busted ? { b: 1 as const } : {}), ...(throws.length ? { t: throws.map(dartName) } : {}) };
+}
+
+/** Aufnahmen von Spieler i je Leg (leer, wenn Autodarts keine Würfe liefert) */
+export function visitsOf(stats: Any, i: number, pid?: string): Visit[][] {
+  const games: Any[] = Array.isArray(stats.games) ? stats.games : Array.isArray(stats.legs) ? stats.legs : [];
+  const out = games.map(g => (Array.isArray(g.turns) ? g.turns.filter((t: Any) => t.playerId === pid || t.player === i || t.playerIndex === i) : []).map(visitOf));
+  return out.some(l => l.length) ? out : [];
+}
+
+/** Aufnahmen beider Seiten für die Spalte visits */
+function visitsCol(st: Any, i: number, ip: string | undefined, oi: number, op: string | undefined) {
+  const s = visitsOf(st, i, ip), o = oi >= 0 ? visitsOf(st, oi, op) : [];
+  return s.length ? { s, ...(o.length ? { o } : {}) } : {};
+}
+
 /**
  * X01-Werte im Format der App (wie Training und Liga):
  * pts/darts Punkte und Darts, f9p/f9d erste neun Darts je Leg, n100 100–139, n140 140–179, n180,
@@ -211,7 +250,7 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
           base_score: n(settings.baseScore) || null, opponent: opp || null,
           kind: m.type ?? st.type ?? null,
           won: typeof winner === 'number' ? winner === i : s.legsW > (os?.legsW ?? s.legsP - s.legsW), legs: s.legsP ? `${s.legsW}:${s.legsP - s.legsW}` : null,
-          summary: s, opp: os,
+          summary: s, opp: os, visits: visitsCol(st, i, me?.id, oi, players[oi]?.id),
         }, { onConflict: 'id' });
         if (error) res.errors.push(error.message); else { res.added++; known.add(id); }
       } catch (e) { res.errors.push(e instanceof Error ? e.message : String(e)); }
@@ -219,7 +258,31 @@ async function sync(db: SupabaseClient, link: Any, names: string[]) {
     if (res.partial || reachedKnown || items.length < PAGE || (first && res.seen >= FIRST_MAX)) break;
     if (list?.total_pages != null && page + 1 >= list.total_pages) break;
   }
+  if (!res.partial) await backfillVisits(db, link, names, token, deadline, res);
   return res;
+}
+
+/**
+ * Aufnahmen für Spiele nachladen, die vor dieser Funktion übernommen wurden (neueste zuerst, so viele die Zeit erlaubt;
+ * der Rest folgt beim nächsten Abgleich). Ändert nur die Spalte visits, nie die Statistik.
+ */
+async function backfillVisits(db: SupabaseClient, link: Any, names: string[], token: string, deadline: number, res: { partial: boolean; errors: string[] }) {
+  const { data: todo } = await db.from('autodarts_games').select('id').eq('player_id', link.player_id).is('visits', null)
+    .order('played_at', { ascending: false }).limit(200);
+  for (const { id } of todo ?? []) {
+    if (Date.now() > deadline) { res.partial = true; return; }
+    try {
+      const st = await api(`/matches/${String(id).slice(3)}/stats`, token);
+      let visits: Any = {};
+      if (st) {
+        const players: Any[] = st.players ?? [];
+        const i = myIndex(players, link.ad_user, names);
+        if (i >= 0) { const oi = players.length === 2 ? 1 - i : -1; visits = visitsCol(st, i, players[i]?.id, oi, players[oi]?.id); }
+      }
+      const { error } = await db.from('autodarts_games').update({ visits }).eq('id', id).eq('player_id', link.player_id);
+      if (error) res.errors.push(error.message);
+    } catch (e) { res.errors.push(e instanceof Error ? e.message : String(e)); }
+  }
 }
 
 // ------------------------------------------------------------------ Einstieg

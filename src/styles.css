@@ -313,3 +313,7 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .bleg .blrow>.num{font-size:56px;color:var(--a)}.bleg .blrow>.num small{font-size:22px;color:var(--mut)}
 .bleg .kpis{flex:1;margin:0;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
 .bov td .sub{display:block;white-space:normal;font-size:12px;line-height:1.3;margin-top:2px}.bov td{white-space:normal;vertical-align:top}.bov td:nth-child(3),.bov td:nth-child(4){min-width:120px}@media (max-width:600px){.bov td,.bov th{padding-inline:6px}}.bov td .lnk{min-height:0;padding:0}
+/* Aufnahmen je Leg (Bestes Einzel / Doppel) */
+.sbd.aufn{min-width:0}.sbd.aufn td{vertical-align:top}.sbd.aufn th,.sbd.aufn td{padding:7px 6px}.sbd.aufn .drt{display:block;font-size:11px;font-weight:400;color:var(--mut);white-space:nowrap;text-decoration:none}
+.sbd.aufn td.bust b{text-decoration:line-through}.sbd.aufn td.bust{text-decoration:none}
+.legsel{flex-wrap:wrap;margin-bottom:8px}
