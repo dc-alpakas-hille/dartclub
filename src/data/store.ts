@@ -28,6 +28,10 @@ export interface AdGame { id: string; playerId: string; date: string; baseScore:
 /** Werte einer Seite in einem Autodarts-Spiel; Leg-Liste nur, wenn Autodarts sie liefert */
 export type AdSide = X01Summary & { legs?: LigaSide['legs'] };
 export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
+/** Eine Aufnahme aus 3K/Autodarts: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, –) */
+export interface ExtVisit { p: number; n: number; b?: 1; t?: string[] }
+/** Aufnahmen je Leg eines Spiels: s = eigene Seite, o = Gegner (leeres Objekt: Quelle liefert keine) */
+export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1 }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
 /** Einzelnes Einzel oder Doppel aus 3K */
@@ -251,12 +255,13 @@ async function loadGames() {
   S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label }));
   // einzelne Spiele: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
-    const lg = await all<any>((a, b) => sb.from('liga_games').select('*').order('played_on').range(a, b));
+    const lg = await all<any>((a, b) => sb.from('liga_games').select('id,event_id,team_id,played_on,kind,players,names,opponent,label,summary,opp').order('played_on').range(a, b));
     S.ligaGames = lg.map(g => ({ id: g.id, eventId: g.event_id, teamId: g.team_id, date: g.played_on, kind: g.kind, players: g.players ?? [], names: g.names, opponent: g.opponent, label: g.label, s: g.summary, opp: g.opp }));
   } catch { S.ligaGames ??= []; }
   // Autodarts: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
-    const ad = await all<any>((a, b) => sb.from('autodarts_games').select('*').order('played_at').range(a, b));
+    const ad = await all<any>((a, b) => sb.from('autodarts_games').select('id,player_id,played_on,base_score,opponent,kind,won,legs,summary,opp').order('played_at').range(a, b));
+    visitCache.clear();   // nach einem Abgleich können Aufnahmen dazugekommen sein
     S.ad = ad.map(g => ({ id: g.id, playerId: g.player_id, date: g.played_on, baseScore: g.base_score, opponent: g.opponent, kind: g.kind, won: g.won, legs: g.legs, summary: g.summary, opp: g.opp ?? null }));
   } catch { S.ad ??= []; }
 }
@@ -737,3 +742,24 @@ export function ruleCtx(): RuleCtx {
   return { teams, members, matches, appearances: apps };
 }
 const localDay = (iso: string) => ymd(new Date(iso));
+
+// ------------------------------------------------------------------ Aufnahmen je Leg (nur beim Öffnen eines Spiels)
+const visitCache = new Map<string, ExtVisits | 'err'>();
+const visitLoading = new Set<string>();
+/**
+ * Aufnahmen eines Liga- oder Autodarts-Spiels. Liefert undefined, solange sie geladen werden (dann folgt emit),
+ * 'err' bei einem Fehler (z. B. offline), sonst die Aufnahmen. Werden nicht mit der Statistik geladen, damit der Start schlank bleibt.
+ */
+export function extVisits(id: string): ExtVisits | 'err' | undefined {
+  const c = visitCache.get(id);
+  if (c || visitLoading.has(id)) return c;
+  visitLoading.add(id);
+  const table = id.startsWith('ad:') ? 'autodarts_games' : 'liga_games';
+  Promise.resolve(sb.from(table).select('id,visits').eq('id', id))
+    .then(({ data, error }: any) => { visitCache.set(id, error ? 'err' : (data?.[0]?.visits ?? { pending: 1 })); })
+    .catch(() => { visitCache.set(id, 'err'); })
+    .finally(() => { visitLoading.delete(id); emit(); });
+  return undefined;
+}
+/** Fehlversuch vergessen, damit erneut geladen wird */
+export function retryVisits(id: string) { if (visitCache.get(id) === 'err') visitCache.delete(id); }

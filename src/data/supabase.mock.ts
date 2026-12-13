@@ -385,6 +385,14 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
       if (body.action === 'verify' && String(body.code).trim() !== '123456') return fail(400, 'Der Code stimmt nicht oder ist abgelaufen. (Demo: 123456)');
       const day = (n: number) => new Date(Date.now() - n * 864e5);
       const mk = (n: number, opp: string | null, won: boolean | null, legs: string, x: any) => ({ id: `ad:demo-${pid}-${n}`, player_id: pid, played_at: day(n).toISOString(), played_on: day(n).toISOString().slice(0, 10), base_score: 501, opponent: opp, kind: 'Online', won, legs, summary: x });
+      // Aufnahmen je Leg wie von Autodarts (Demo: Punkte gleichmäßig verteilt, das 11-Darts-Leg mit allen Würfen)
+      const gen = (legs: { d: number; s: number; w: boolean; co: number | null }[]) => legs.map(l => {
+        const k = Math.ceil(l.d / 3), last = l.d - 3 * (k - 1), rest = l.w ? l.s - (l.co ?? 0) : l.s, m = l.w ? k - 1 : k;
+        const vs = Array.from({ length: m }, (_, i) => ({ p: Math.floor(rest / m) + (i < rest % m ? 1 : 0), n: 3 }));
+        if (l.w) vs.push({ p: l.co ?? 0, n: last }); else if (vs.length) vs[vs.length - 1].n = last;
+        return vs;
+      });
+      const v11 = [{ p: 180, n: 3, t: ['T20', 'T20', 'T20'] }, { p: 140, n: 3, t: ['T20', 'T20', 'D10'] }, { p: 81, n: 3, t: ['T19', 'S12', 'S12'] }, { p: 100, n: 2, t: ['T20', 'D20'] }];
       const games = [
         { ...mk(2, 'dartfan_77', true, '3:1', { pts: 1915, darts: 96, f9p: 1160, f9d: 36, n100: 7, n140: 3, n180: 1, coH: 3, coD: 9, hi: 100, best: 11, legsW: 3, legsP: 4,
           legs: [{ d: 27, s: 501, w: true, co: 40 }, { d: 30, s: 420, w: false, co: null }, { d: 28, s: 501, w: true, co: 76 }, { d: 11, s: 501, w: true, co: 100 }] }),
@@ -394,6 +402,8 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
         mk(1, 'tvwborussia', false, '0:0', { pts: 185, darts: 6, f9p: 185, f9d: 6, n100: 1, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 1 }),
         mk(9, 'steeltip_sam', false, '1:3', { pts: 1630, darts: 93, f9p: 690, f9d: 36, n100: 5, n140: 1, n180: 0, coH: 1, coD: 6, hi: 40, best: 24, legsW: 1, legsP: 4 }),
       ];
+      const g0: any = games[0];
+      g0.visits = { s: [...gen(g0.summary.legs.slice(0, 3)), v11], o: gen(g0.opp.legs) };
       const known = new Set(DB.autodarts_games.map((g: any) => g.id));
       const fresh = games.filter(g => !known.has(g.id));
       DB.autodarts_games.push(...fresh);
