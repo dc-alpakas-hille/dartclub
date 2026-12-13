@@ -31,7 +31,7 @@ export interface LigaRow { id: string; playerId: string; teamId: string | null; 
 /** Eine Aufnahme aus 3K/Autodarts: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, –) */
 export interface ExtVisit { p: number; n: number; b?: 1; t?: string[] }
 /** Aufnahmen je Leg eines Spiels: s = eigene Seite, o = Gegner (leeres Objekt: Quelle liefert keine) */
-export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1 }
+export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; none?: 'rows' | 'throws' }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
 /** Einzelnes Einzel oder Doppel aus 3K */

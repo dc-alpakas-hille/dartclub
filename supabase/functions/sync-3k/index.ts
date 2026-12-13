@@ -92,14 +92,18 @@ function visitsFromStats(rows: Any[]) {
       return { p: Number(t.total) || 0, n, ...(known ? { t: ds.slice(0, n).map(([v, m]) => dart3k(v, m)) } : {}) };
     }));
 }
-/** Spalte visits eines Spiels: {} wenn 3K keine Aufnahmen hat */
+/**
+ * Spalte visits eines Spiels. Ohne Aufnahmen steht in none, warum: 'rows' = keine Zeilen zum Namen gefunden,
+ * 'throws' = Zeilen da, aber 3K hat keine Aufnahmen (Verein ohne 3K-Software).
+ */
 function visitsCol(rows: Any[], orows: Any[]) {
   const s = visitsFromStats(rows), o = visitsFromStats(orows);
-  return s.some(l => l.length) ? { s, ...(o.some(l => l.length) ? { o } : {}) } : {};
+  if (s.some(l => l.length)) return { s, ...(o.some(l => l.length) ? { o } : {}) };
+  return { none: legRows(rows).length ? 'throws' : 'rows' };
 }
 
 async function runSync(db: SupabaseClient, deadline: number) {
-  const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
+  const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[], visits: 0 };
   const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
   const { data: players } = await db.from('players').select('id, name, archived, aliases');
   const byName = new Map<string, string>();
@@ -242,11 +246,17 @@ async function runSync(db: SupabaseClient, deadline: number) {
   return res;
 }
 
+/** Gleicher Spieler oder gleiche Paarung (Reihenfolge „A & B“ / „B & A“ und Groß-/Kleinschreibung egal) */
+const sameName = (a: unknown, b: unknown) => {
+  const k = (x: unknown) => nm(String(x ?? '')).toLowerCase().split(' & ').map(y => y.trim()).sort().join(' & ');
+  return k(a) === k(b);
+};
+
 /**
  * Aufnahmen für Spiele nachladen, die vor dieser Funktion übernommen wurden (neueste zuerst, so viele die Zeit erlaubt;
  * der Rest folgt beim nächsten Lauf). Ändert nur die Spalte visits, nie die Statistik.
  */
-async function backfillVisits(db: SupabaseClient, deadline: number, res: { partial: boolean; errors: string[] }) {
+async function backfillVisits(db: SupabaseClient, deadline: number, res: { partial: boolean; errors: string[]; visits: number }) {
   const { data: todo } = await db.from('liga_games').select('id, event_id, team_id, names, opponent').is('visits', null)
     .order('played_on', { ascending: false }).limit(300);
   if (!todo?.length) return;
@@ -259,9 +269,10 @@ async function backfillVisits(db: SupabaseClient, deadline: number, res: { parti
     try {
       const st = await get(`https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`);
       const all: Any[] = st?.statistics ?? [];
-      const rows = all.filter(r => nm(r.displayName ?? '') === g.names), orows = all.filter(r => nm(r.displayName ?? '') === g.opponent);
-      const { error } = await db.from('liga_games').update({ visits: visitsCol(rows, orows) }).eq('id', g.id);
-      if (error) res.errors.push(error.message);
+      const rows = all.filter(r => sameName(r.displayName, g.names)), orows = all.filter(r => sameName(r.displayName, g.opponent));
+      const v = visitsCol(rows, orows);
+      const { error } = await db.from('liga_games').update({ visits: v }).eq('id', g.id);
+      if (error) res.errors.push(error.message); else if ('s' in v) res.visits++;
     } catch (e) {
       res.errors.push(`Aufnahmen ${g.id}: ${e instanceof Error ? e.message : String(e)}`);
       return;   // 3K nicht erreichbar: beim nächsten Lauf weiter
