@@ -12,7 +12,6 @@ import type { Appearance, RuleCtx } from '../domain/rules';
 import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
-import { visits3k } from '../domain/visits3k';
 import { backoff, classify } from '../lib/net';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
@@ -32,7 +31,7 @@ export interface LigaRow { id: string; playerId: string; teamId: string | null; 
 /** Eine Aufnahme aus 3K/Autodarts: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, –) */
 export interface ExtVisit { p: number; n: number; b?: 1; t?: string[] }
 /** Aufnahmen je Leg eines Spiels: s = eigene Seite, o = Gegner (leeres Objekt: Quelle liefert keine) */
-export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; none?: 'rows' | 'throws'; diag?: string }
+export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; none?: 'rows' | 'throws' }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
 /** Einzelnes Einzel oder Doppel aus 3K */
@@ -762,10 +761,10 @@ export function extVisits(id: string): ExtVisits | 'err' | undefined {
     .then(async ({ data, error }: any) => {
       if (error) { visitCache.set(id, 'err'); return; }
       let v: ExtVisits = data?.[0]?.visits ?? { pending: 1 };
-      // Ligaspiel noch ohne Aufnahmen: direkt bei 3K holen (einmal je Sitzung), statt auf den nächsten Abgleich zu warten
+      // Ligaspiel noch ohne Aufnahmen: gleich bei 3K holen lassen (einmal je Sitzung), statt auf den Abgleich zu warten
       if (table === 'liga_games' && !v.s && !visitLive.has(id)) {
         visitLive.add(id);
-        v = await liveVisits(id).catch(e => ({ ...v, diag: (e as Error).message }));
+        v = await liveVisits(id).catch(() => v);
       }
       visitCache.set(id, v);
     })
@@ -779,20 +778,7 @@ async function liveVisits(id: string): Promise<ExtVisits> {
   if (!data.session) throw new Error('nicht angemeldet');
   const r = await invoke('sync-3k', { visits: id }, data.session.access_token);
   if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
-  const d = r.json.diag ?? {};
-  const v: ExtVisits = r.json.visits ?? {};
-  let br = '';
-  // Server bekommt von 3K keine Aufnahmen: direkt aus dem Browser fragen (so wie das 3K-Portal), nur für diese Anzeige
-  if (!v.s && d.url && d.legs) {
-    try {
-      const res = await fetch(d.url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-      const j = res.ok ? await res.json() : null;
-      const bv = j && visits3k(j, d.names ?? '', d.opponent ?? '');
-      if (bv) return bv;
-      br = res.ok ? 'Browser: auch keine' : `Browser: Fehler ${res.status}`;
-    } catch (e) { br = `Browser: ${(e as Error).message || 'gesperrt'}`; }
-  }
-  return { ...v, diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen, Felder ${d.keys || 'keine'}, Abruf ${d.via ?? '?'}${br ? ` · ${br}` : ''}` };
+  return r.json.visits ?? {};
 }
 /** Fehlversuch vergessen, damit erneut geladen wird */
 export function retryVisits(id: string) { if (visitCache.get(id) === 'err') visitCache.delete(id); }

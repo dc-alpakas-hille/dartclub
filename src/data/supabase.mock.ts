@@ -431,8 +431,7 @@ export async function invoke(name: string, body: any): Promise<{ ok: boolean; st
     }
     return fail(400, 'Unbekannte Aktion');
   }
-  // Demo: Aufnahmen einzeln abrufen – 3K hat für diese Spiele keine (Verein ohne 3K-Software)
-  if (name === 'sync-3k' && body?.visits) return { ok: true, status: 200, json: { visits: { none: 'throws' }, diag: { host: 'demo', rows: 4, mine: 2, legs: 1, throws: 0 } } };
+  if (name === 'sync-3k' && body?.visits) return { ok: true, status: 200, json: { visits: { none: 'throws' } } };
   if (name === 'sync-3k') return { ok: true, status: 200, json: { skipped: 'kürzlich abgeglichen' } };
   if (name === 'threek-resolve') {
     const m = String(body.url ?? '').match(/events\/(\d+)\/event\/(\d+)\/participants?\/(\d+)/);
