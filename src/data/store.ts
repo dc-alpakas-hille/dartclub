@@ -35,8 +35,10 @@ export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; no
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
 /** Einzelnes Einzel oder Doppel aus 3K */
-export interface LigaGame { id: string; eventId: number; teamId: string | null; date: string; kind: 'einzel' | 'doppel'; players: string[]; names: string; opponent: string; label: string | null; s: LigaSide; opp: LigaSide | null }
-export interface Snapshot { statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
+export interface LigaGame { id: string; eventId: number; matchId?: number | null; teamId: string | null; date: string; kind: 'einzel' | 'doppel'; players: string[]; names: string; opponent: string; label: string | null; s: LigaSide; opp: LigaSide | null }
+/** Spieltag aus 3K: res = [wir, Gegner], nur wenn gespielt und 3K einen Endstand liefert */
+export interface Fixture { id: number; nr: number | null; r: string | null; d: string | null; e?: string | null; done: boolean; home: boolean; opp: string; res: [number, number] | null }
+export interface Snapshot { fixtures?: Fixture[]; statistics?: { cols: string[]; rows: unknown[][] }; performance?: { t: string; n: string; min: number; max: number; e: [string, number, number][] }[]; meta?: { team: string; avg: number | null; org: number }; fetchedAt?: string }
 /** Laufendes Spiel eines Geräts (Live-Ansicht) */
 export interface LiveGame { id: string; tournamentId: string | null; matchKey: string | null; g: Game; updatedAt: string }
 export interface Who { player: string | null; admin: boolean; device: string | null }
@@ -255,8 +257,8 @@ async function loadGames() {
   S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label }));
   // einzelne Spiele: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
-    const lg = await all<any>((a, b) => sb.from('liga_games').select('id,event_id,team_id,played_on,kind,players,names,opponent,label,summary,opp').order('played_on').range(a, b));
-    S.ligaGames = lg.map(g => ({ id: g.id, eventId: g.event_id, teamId: g.team_id, date: g.played_on, kind: g.kind, players: g.players ?? [], names: g.names, opponent: g.opponent, label: g.label, s: g.summary, opp: g.opp }));
+    const lg = await all<any>((a, b) => sb.from('liga_games').select('id,event_id,match_id,team_id,played_on,kind,players,names,opponent,label,summary,opp').order('played_on').range(a, b));
+    S.ligaGames = lg.map(g => ({ id: g.id, eventId: g.event_id, matchId: g.match_id, teamId: g.team_id, date: g.played_on, kind: g.kind, players: g.players ?? [], names: g.names, opponent: g.opponent, label: g.label, s: g.summary, opp: g.opp }));
   } catch { S.ligaGames ??= []; }
   // Autodarts: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
