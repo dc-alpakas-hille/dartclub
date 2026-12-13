@@ -272,7 +272,7 @@ async function fetchVisits(db: SupabaseClient, g: Any, teams: Any[]) {
   // 3K liefert die Aufnahmen bei manchen Servern nur so wie im Browser: dann noch einmal ohne Origin und Zwischenspeicher
   if (x.legs.length && !x.throws) { const y = read(await get(`${url}?_=${Date.now()}`, true)); if (y.throws) { x = y; via = 'browser'; } }
   const visits = visitsCol(x.rows, x.orows);
-  const diag = { host: h.split('.')[0], rows: x.all.length, mine: x.rows.length, legs: x.legs.length, throws: x.throws, via, keys: x.keys };
+  const diag = { host: h.split('.')[0], rows: x.all.length, mine: x.rows.length, legs: x.legs.length, throws: x.throws, via, keys: x.keys, url, names: g.names, opponent: g.opponent };
   const { error } = await db.from('liga_games').update({ visits }).eq('id', g.id);
   if (error) throw new Error(error.message);
   return { visits, diag };
