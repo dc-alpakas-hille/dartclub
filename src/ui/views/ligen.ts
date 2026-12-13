@@ -42,15 +42,15 @@ function adjust(rows: Row[], k = 3) {
 async function doSync() {
   toast('Abgleich mit 3K läuft …');
   try {
-    let r = await syncLiga(true), total = r?.matches ?? 0;
+    let r = await syncLiga(true), total = r?.matches ?? 0, vis = r?.visits ?? 0;
     for (let i = 0; r?.partial && i < 20; i++) {
-      toast(`Abgleich läuft … bisher ${total} Spieltage übernommen`);
+      toast(`Abgleich läuft … bisher ${total} Spieltage übernommen${vis ? `, ${vis} Spiele mit Aufnahmen` : ''}`);
       r = await syncLiga(false);
-      total += r?.matches ?? 0;
+      total += r?.matches ?? 0; vis += r?.visits ?? 0;
     }
-    if (r) r.matches = total;
+    if (r) { r.matches = total; r.visits = vis; }
     if (r?.errors?.length) toast('Abgleich mit Hinweisen: ' + r.errors[0]);
-    else toast(r?.skipped ? `Kein neuer Abgleich nötig (${r.skipped})` : `Abgleich fertig: ${r?.matches ?? 0} Spieltage, ${r?.fixtures ?? 0} Termine${r?.newPlayers?.length ? `, ${r.newPlayers.length} neue Spieler` : ''}`);
+    else toast(r?.skipped ? `Kein neuer Abgleich nötig (${r.skipped})` : `Abgleich fertig: ${r?.matches ?? 0} Spieltage, ${r?.fixtures ?? 0} Termine${r?.newPlayers?.length ? `, ${r.newPlayers.length} neue Spieler` : ''}${r?.visits ? `, Aufnahmen für ${r.visits} Spiele` : ''}`);
   } catch (e) { toast((e as Error).message); }
   rerender();
 }
