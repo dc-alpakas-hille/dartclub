@@ -252,6 +252,21 @@ const sameName = (a: unknown, b: unknown) => {
   return k(a) === k(b);
 };
 
+/** Aufnahmen eines Ligaspiels direkt bei 3K holen und speichern; diag sagt, was 3K geliefert hat */
+async function fetchVisits(db: SupabaseClient, g: Any, teams: Any[]) {
+  const h = teams.find(t => t.id === g.team_id)?.threek_backend ?? teams.find(t => t.threek_event === g.event_id)?.threek_backend;
+  if (!h) return { visits: { none: 'rows' }, diag: { host: null } };
+  const st = await get(`https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`);
+  const all: Any[] = st?.statistics ?? [];
+  const rows = all.filter(r => sameName(r.displayName, g.names)), orows = all.filter(r => sameName(r.displayName, g.opponent));
+  const visits = visitsCol(rows, orows);
+  const legs = rows.filter(r => r.type === 'LEG');
+  const diag = { host: h.split('.')[0], rows: all.length, mine: rows.length, legs: legs.length, throws: legs.reduce((a, r) => a + (Array.isArray(r.statisticThrows) ? r.statisticThrows.length : 0), 0) };
+  const { error } = await db.from('liga_games').update({ visits }).eq('id', g.id);
+  if (error) throw new Error(error.message);
+  return { visits, diag };
+}
+
 /**
  * Aufnahmen für Spiele nachladen, die vor dieser Funktion übernommen wurden (neueste zuerst, so viele die Zeit erlaubt;
  * der Rest folgt beim nächsten Lauf). Ändert nur die Spalte visits, nie die Statistik.
@@ -261,21 +276,16 @@ async function backfillVisits(db: SupabaseClient, deadline: number, res: { parti
     .order('played_on', { ascending: false }).limit(300);
   if (!todo?.length) return;
   const { data: teams } = await db.from('teams').select('id, threek_backend, threek_event');
-  const host = (g: Any) => (teams ?? []).find(t => t.id === g.team_id)?.threek_backend ?? (teams ?? []).find(t => t.threek_event === g.event_id)?.threek_backend;
+  let fails = 0;
   for (const g of todo) {
-    if (Date.now() > deadline) { res.partial = true; return; }
-    const h = host(g);
-    if (!h) continue;
+    if (Date.now() > deadline - 20_000) { res.partial = true; return; }   // Luft für den letzten Abruf lassen
     try {
-      const st = await get(`https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`);
-      const all: Any[] = st?.statistics ?? [];
-      const rows = all.filter(r => sameName(r.displayName, g.names)), orows = all.filter(r => sameName(r.displayName, g.opponent));
-      const v = visitsCol(rows, orows);
-      const { error } = await db.from('liga_games').update({ visits: v }).eq('id', g.id);
-      if (error) res.errors.push(error.message); else if ('s' in v) res.visits++;
+      const { visits } = await fetchVisits(db, g, teams ?? []);
+      if ('s' in visits) res.visits++;
     } catch (e) {
+      // ein einzelnes Spiel darf das Nachladen nicht aufhalten; nach mehreren Fehlern beim nächsten Lauf weiter
       res.errors.push(`Aufnahmen ${g.id}: ${e instanceof Error ? e.message : String(e)}`);
-      return;   // 3K nicht erreichbar: beim nächsten Lauf weiter
+      if (++fails >= 3) return;
     }
   }
 }
@@ -292,6 +302,14 @@ Deno.serve(async (req) => {
     const force = !!body?.force && !!who.admin;
 
     const db = adminClient();
+    // Aufnahmen eines einzelnen Ligaspiels (beim Öffnen in der App, wenn sie noch fehlen)
+    if (typeof body?.visits === 'string') {
+      const { data: g } = await db.from('liga_games').select('id, event_id, team_id, names, opponent').eq('id', body.visits).maybeSingle();
+      if (!g) return json({ error: 'Spiel nicht gefunden' }, 404);
+      const { data: teams } = await db.from('teams').select('id, threek_backend, threek_event');
+      try { return json(await fetchVisits(db, g, teams ?? [])); }
+      catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 502); }
+    }
     const { data: last } = await db.from('app_settings').select('value').eq('key', 'threek_last_sync').maybeSingle();
     const lv = (last?.value ?? {}) as Any, started = lv.started ? Date.parse(lv.started) : 0;
     if (lv.running && Date.now() - started < 3 * 60e3) return json({ skipped: 'läuft bereits', last: lv });
