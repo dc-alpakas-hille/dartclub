@@ -91,7 +91,7 @@ function daysView(ev: number, snap: Snapshot, teamId: string | null, ourTeam: st
       <div class="card kpi"><span>Siege · Unentsch. · Niederl.</span><div class="num">${tally.w} · ${tally.u} · ${tally.l}</div></div>
       <div class="card kpi"><span>Nächster Spieltag</span><div class="num fxn">${next ? html`${date(next.d)}<br><span class="mut">${next.home ? 'gegen' : 'bei'} ${next.opp}</span>` : '–'}</div></div>
     </div>
-    <div class="card fx">${days.map(d => {
+    <div class="card fx">${[...(next ? [next] : []), ...[...played].reverse(), ...days.filter(d => !d.done && d !== next)].map(d => {
       const open = q.open === `${ev}:${d.key}`, can = d.games.length > 0;
       return html`<div class="fxr ${d.done ? '' : 'todo'} ${d === next ? 'nx' : ''}">
         <button class="fxh" ?disabled=${!can} @click=${() => { q.open = open ? null : `${ev}:${d.key}`; rerender(); }}>
