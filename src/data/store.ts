@@ -12,6 +12,7 @@ import type { Appearance, RuleCtx } from '../domain/rules';
 import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
+import { visits3k } from '../domain/visits3k';
 import { backoff, classify } from '../lib/net';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
@@ -779,7 +780,19 @@ async function liveVisits(id: string): Promise<ExtVisits> {
   const r = await invoke('sync-3k', { visits: id }, data.session.access_token);
   if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
   const d = r.json.diag ?? {};
-  return { ...(r.json.visits ?? {}), diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen${d.keys ? `, Felder ${d.keys}` : ''}` };
+  const v: ExtVisits = r.json.visits ?? {};
+  let br = '';
+  // Server bekommt von 3K keine Aufnahmen: direkt aus dem Browser fragen (so wie das 3K-Portal), nur für diese Anzeige
+  if (!v.s && d.url && d.legs) {
+    try {
+      const res = await fetch(d.url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      const j = res.ok ? await res.json() : null;
+      const bv = j && visits3k(j, d.names ?? '', d.opponent ?? '');
+      if (bv) return bv;
+      br = res.ok ? 'Browser: auch keine' : `Browser: Fehler ${res.status}`;
+    } catch (e) { br = `Browser: ${(e as Error).message || 'gesperrt'}`; }
+  }
+  return { ...v, diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen, Felder ${d.keys || 'keine'}, Abruf ${d.via ?? '?'}${br ? ` · ${br}` : ''}` };
 }
 /** Fehlversuch vergessen, damit erneut geladen wird */
 export function retryVisits(id: string) { if (visitCache.get(id) === 'err') visitCache.delete(id); }
