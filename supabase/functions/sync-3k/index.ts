@@ -61,12 +61,42 @@ function x01FromStats(rows: Any[]) {
 
 /** Werte je Leg in Spielreihenfolge: Darts, Punkte, gewonnen, Checkout */
 function legsFromStats(rows: Any[]) {
-  const legNo = (r: Any) => Number(r.legNr ?? r.legNo ?? r.leg ?? r.legNumber ?? NaN);
+  return legRows(rows).map(r => ({ d: Number(r.dartsTotal) || 0, s: Number(r.scoreTotal) || 0, w: !!r.won, co: r.won ? Number(r.checkoutMax) || null : null }));
+}
+/** LEG-Zeilen in Spielreihenfolge (Satz, dann Leg) */
+function legRows(rows: Any[]) {
+  const legNo = (r: Any) => Number(r.legIndex ?? r.legNr ?? r.legNo ?? r.leg ?? r.legNumber ?? NaN);
+  const setNo = (r: Any) => Number(r.setIndex ?? 0) || 0;
   return rows.filter(r => r.type === 'LEG').map((r, i) => ({ r, i }))
-    .sort((a, b) => (legNo(a.r) - legNo(b.r)) || a.i - b.i)
-    .map(({ r }) => ({ d: Number(r.dartsTotal) || 0, s: Number(r.scoreTotal) || 0, w: !!r.won, co: r.won ? Number(r.checkoutMax) || null : null }));
+    .sort((a, b) => (setNo(a.r) - setNo(b.r)) || (legNo(a.r) - legNo(b.r)) || a.i - b.i).map(x => x.r);
 }
 const sideStats = (rows: Any[]) => ({ ...x01FromStats(rows), legs: legsFromStats(rows) });
+
+/** Feld eines Darts aus 3K (dartN + multiplicatorN); null, wenn 3K die einzelnen Darts nicht kennt */
+function dart3k(v: number, m: number) {
+  if (!m) return '–';
+  if (v === 25) return m === 2 ? 'Bull' : '25';
+  return `${m === 3 ? 'T' : m === 2 ? 'D' : 'S'}${v}`;
+}
+/**
+ * Aufnahmen je Leg aus statisticThrows (nur bei Vereinen mit der 3K-Software; sonst leer).
+ * Aufnahme = { p: Punkte, n: Darts, t: Felder, falls 3K sie einzeln erfasst hat }
+ */
+function visitsFromStats(rows: Any[]) {
+  return legRows(rows).map(r => (Array.isArray(r.statisticThrows) ? [...r.statisticThrows] : [])
+    .sort((a: Any, b: Any) => (Number(a.indexInLeg) || 0) - (Number(b.indexInLeg) || 0))
+    .map((t: Any) => {
+      const ds = [1, 2, 3].map(k => [Number(t[`dart${k}`]) || 0, Number(t[`multiplicator${k}`]) || 0]);
+      const n = Number(t.numberOfDarts) || 3;
+      const known = ds.some(([v, m]) => v && m);
+      return { p: Number(t.total) || 0, n, ...(known ? { t: ds.slice(0, n).map(([v, m]) => dart3k(v, m)) } : {}) };
+    }));
+}
+/** Spalte visits eines Spiels: {} wenn 3K keine Aufnahmen hat */
+function visitsCol(rows: Any[], orows: Any[]) {
+  const s = visitsFromStats(rows), o = visitsFromStats(orows);
+  return s.some(l => l.length) ? { s, ...(o.some(l => l.length) ? { o } : {}) } : {};
+}
 
 async function runSync(db: SupabaseClient, deadline: number) {
   const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[] };
@@ -179,7 +209,7 @@ async function runSync(db: SupabaseClient, deadline: number) {
           if (!pids.length) continue;
           const { error } = await db.from('liga_games').upsert({
             id: `3k:${s.g.id}`, event_id: ev, match_id: m.id, team_id: t.id, played_on: day, kind: s.dbl ? 'doppel' : 'einzel',
-            players: pids, names: s.name, opponent: s.oname, label, summary: sideStats(s.rows), opp: s.orows.length ? sideStats(s.orows) : null,
+            players: pids, names: s.name, opponent: s.oname, label, summary: sideStats(s.rows), opp: s.orows.length ? sideStats(s.orows) : null, visits: visitsCol(s.rows, s.orows),
           }, { onConflict: 'id' });
           if (error) res.errors.push(error.message); else res.games++;
         }
@@ -207,8 +237,36 @@ async function runSync(db: SupabaseClient, deadline: number) {
       res.errors.push(`${t.league}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  if (!res.partial) await backfillVisits(db, deadline, res);
   res.unknown = [...unknown];
   return res;
+}
+
+/**
+ * Aufnahmen für Spiele nachladen, die vor dieser Funktion übernommen wurden (neueste zuerst, so viele die Zeit erlaubt;
+ * der Rest folgt beim nächsten Lauf). Ändert nur die Spalte visits, nie die Statistik.
+ */
+async function backfillVisits(db: SupabaseClient, deadline: number, res: { partial: boolean; errors: string[] }) {
+  const { data: todo } = await db.from('liga_games').select('id, event_id, team_id, names, opponent').is('visits', null)
+    .order('played_on', { ascending: false }).limit(300);
+  if (!todo?.length) return;
+  const { data: teams } = await db.from('teams').select('id, threek_backend, threek_event');
+  const host = (g: Any) => (teams ?? []).find(t => t.id === g.team_id)?.threek_backend ?? (teams ?? []).find(t => t.threek_event === g.event_id)?.threek_backend;
+  for (const g of todo) {
+    if (Date.now() > deadline) { res.partial = true; return; }
+    const h = host(g);
+    if (!h) continue;
+    try {
+      const st = await get(`https://${h}/api/v1/frontend/event/${g.event_id}/match/${String(g.id).slice(3)}/statistics`);
+      const all: Any[] = st?.statistics ?? [];
+      const rows = all.filter(r => nm(r.displayName ?? '') === g.names), orows = all.filter(r => nm(r.displayName ?? '') === g.opponent);
+      const { error } = await db.from('liga_games').update({ visits: visitsCol(rows, orows) }).eq('id', g.id);
+      if (error) res.errors.push(error.message);
+    } catch (e) {
+      res.errors.push(`Aufnahmen ${g.id}: ${e instanceof Error ? e.message : String(e)}`);
+      return;   // 3K nicht erreichbar: beim nächsten Lauf weiter
+    }
+  }
 }
 
 Deno.serve(async (req) => {

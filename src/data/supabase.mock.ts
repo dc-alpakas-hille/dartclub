@@ -60,6 +60,13 @@ function seed() {
       coH: w.length, coD: 0, hi: Math.max(0, ...w.map(l => l[3] ?? 0)), best: w.length ? Math.min(...w.map(l => l[0])) : 0, legsW: w.length, legsP: legs.length,
       legs: legs.map(([d, s, ok, co]) => ({ d, s, w: ok, co })) };
   };
+  // Aufnahmen wie aus 3K statisticThrows (nur Summen je Aufnahme)
+  const gen3k = (legs: { d: number; s: number; w: boolean; co: number | null }[]) => legs.map(l => {
+    const k = Math.ceil(l.d / 3), rest = l.w ? l.s - (l.co ?? 0) : l.s, m = l.w ? k - 1 : k;
+    const vs = Array.from({ length: m }, (_, i) => ({ p: Math.floor(rest / m) + (i < rest % m ? 1 : 0), n: 3 }));
+    if (l.w) vs.push({ p: l.co ?? 0, n: l.d - 3 * (k - 1) });
+    return vs;
+  });
   DB.liga_games = [
     { id: 'lg1', event_id: 1001, match_id: 1, team_id: 'odl', played_on: ago(20), kind: 'doppel', players: ['p0', 'p1'], names: 'Gerrit & Jonas Brandt', opponent: 'Ole Kamp & Timo Rehse', label: 'Spieltag 8 · gegen DSC Warmsen',
       summary: side([[17, 501, true, 40], [27, 501, true, 8], [21, 461, false, null], [11, 501, true, 56]], { f9p: 1213, n100: 9, n140: 1, n180: 1 }),
@@ -80,6 +87,7 @@ function seed() {
       summary: side([[13, 501, true, 121], [27, 450, false, null], [24, 501, true, 40], [30, 501, true, 16]], { f9p: 870, n100: 6, n140: 2, n180: 1 }),
       opp: side([[12, 290, false, null], [27, 501, true, 20], [24, 420, false, null], [30, 470, false, null]], { f9p: 700, n100: 3, n140: 1, n180: 0 }) },
   ];
+  for (const g of DB.liga_games) if (g.id === 'lg1' || g.id === 'lg3') g.visits = { s: gen3k(g.summary.legs), o: gen3k(g.opp.legs) };
   DB.app_settings = [{ key: 'club_code', value: 'ALPAKA' }];
   // Beispiel-Ligastatistik (erfundene Spieler)
   const cols = ['n', 't', 'g', 'w', 'd', 'lw', 'll', 'k', 's', 'k9', 's9', 'c100', 'c140', 'c180', 'hf'];

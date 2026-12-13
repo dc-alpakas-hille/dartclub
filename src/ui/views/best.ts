@@ -116,9 +116,10 @@ function visitsSection(g: LigaGame, hi: number | null) {
   const head = html`<h4 id="aufnahmen">Aufnahmen</h4>`;
   if (x === undefined) return html`${head}<p class="mut small">Aufnahmen werden geladen …</p>`;
   if (x === 'err') return html`${head}<p class="mut small">Aufnahmen konnten nicht geladen werden. <button class="lnk" @click=${() => { retryVisits(g.id); rerender(); }}>Nochmal versuchen</button></p>`;
-  if (!x.s?.some(l => l.length)) return html`${head}<p class="mut small">${x.pending && g.id.startsWith('ad:')
-    ? 'Die einzelnen Aufnahmen kommen beim nächsten Autodarts-Abgleich dazu (Konto → Autodarts → Jetzt abgleichen).'
-    : g.id.startsWith('ad:') ? 'Autodarts liefert für dieses Spiel keine einzelnen Aufnahmen.' : 'Für dieses Ligaspiel liegen keine einzelnen Aufnahmen vor (3K liefert nur Werte je Leg).'}</p>`;
+  const ad = g.id.startsWith('ad:');
+  if (!x.s?.some(l => l.length)) return html`${head}<p class="mut small">${x.pending
+    ? (ad ? 'Die einzelnen Aufnahmen kommen beim nächsten Autodarts-Abgleich dazu (Konto → Autodarts → Jetzt abgleichen).' : 'Die einzelnen Aufnahmen kommen beim nächsten 3K-Abgleich dazu.')
+    : ad ? 'Autodarts liefert für dieses Spiel keine einzelnen Aufnahmen.' : 'Für dieses Ligaspiel hat 3K keine einzelnen Aufnahmen (nicht jeder Verein zählt mit der 3K-Software).'}</p>`;
   const n = Math.max(legs, x.s.length);
   const sel = (U.bestSb ??= {}) as Record<string, number>;
   const key = `${g.id}|${hi}`;   // Auswahl je Ansicht: beim erneuten Öffnen über „Bestes Leg“ wieder das markierte Leg
