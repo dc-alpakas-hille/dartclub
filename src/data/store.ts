@@ -31,7 +31,7 @@ export interface LigaRow { id: string; playerId: string; teamId: string | null; 
 /** Eine Aufnahme aus 3K/Autodarts: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, –) */
 export interface ExtVisit { p: number; n: number; b?: 1; t?: string[] }
 /** Aufnahmen je Leg eines Spiels: s = eigene Seite, o = Gegner (leeres Objekt: Quelle liefert keine) */
-export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; none?: 'rows' | 'throws' }
+export interface ExtVisits { s?: ExtVisit[][]; o?: ExtVisit[][]; pending?: 1; none?: 'rows' | 'throws'; diag?: string }
 /** Werte einer Seite in einem einzelnen 3K-Spiel (Einzel oder Doppel) */
 export type LigaSide = X01Summary & { legs: { d: number; s: number; w: boolean; co: number | null }[] };
 /** Einzelnes Einzel oder Doppel aus 3K */
@@ -647,6 +647,8 @@ export async function archiveTeam(id: string, on: boolean) {
 }
 
 let syncing = false;
+/** Läuft gerade ein 3K-Abgleich von diesem Gerät (z. B. der automatische beim App-Start)? */
+export const syncBusy = () => syncing;
 /** Stößt den Abgleich mit 3K an. Ohne force läuft er höchstens alle 6 Stunden (prüft der Server). */
 export async function syncLiga(force = false): Promise<Record<string, any> | null> {
   if (syncing || !navigator.onLine || !S.who) return null;
@@ -756,10 +758,28 @@ export function extVisits(id: string): ExtVisits | 'err' | undefined {
   visitLoading.add(id);
   const table = id.startsWith('ad:') ? 'autodarts_games' : 'liga_games';
   Promise.resolve(sb.from(table).select('id,visits').eq('id', id))
-    .then(({ data, error }: any) => { visitCache.set(id, error ? 'err' : (data?.[0]?.visits ?? { pending: 1 })); })
+    .then(async ({ data, error }: any) => {
+      if (error) { visitCache.set(id, 'err'); return; }
+      let v: ExtVisits = data?.[0]?.visits ?? { pending: 1 };
+      // Ligaspiel noch ohne Aufnahmen: direkt bei 3K holen (einmal je Sitzung), statt auf den nächsten Abgleich zu warten
+      if (table === 'liga_games' && !v.s && !visitLive.has(id)) {
+        visitLive.add(id);
+        v = await liveVisits(id).catch(e => ({ ...v, diag: (e as Error).message }));
+      }
+      visitCache.set(id, v);
+    })
     .catch(() => { visitCache.set(id, 'err'); })
     .finally(() => { visitLoading.delete(id); emit(); });
   return undefined;
+}
+const visitLive = new Set<string>();
+async function liveVisits(id: string): Promise<ExtVisits> {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) throw new Error('nicht angemeldet');
+  const r = await invoke('sync-3k', { visits: id }, data.session.access_token);
+  if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
+  const d = r.json.diag ?? {};
+  return { ...(r.json.visits ?? {}), diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen` };
 }
 /** Fehlversuch vergessen, damit erneut geladen wird */
 export function retryVisits(id: string) { if (visitCache.get(id) === 'err') visitCache.delete(id); }

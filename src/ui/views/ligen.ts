@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { S, isAdmin, syncLiga, type Snapshot, type Team } from '../../data/store';
+import { S, isAdmin, syncBusy, syncLiga, type Snapshot, type Team } from '../../data/store';
 import { fmt } from '../../lib/util';
 import { U, rerender, toast } from '../core';
 
@@ -40,6 +40,7 @@ function adjust(rows: Row[], k = 3) {
 }
 
 async function doSync() {
+  if (syncBusy()) { toast('Der Abgleich läuft schon im Hintergrund. Bitte die App offen lassen, die Zeile unten zeigt, wenn er fertig ist.'); return; }
   toast('Abgleich mit 3K läuft …');
   try {
     let r = await syncLiga(true), total = r?.matches ?? 0, vis = r?.visits ?? 0;

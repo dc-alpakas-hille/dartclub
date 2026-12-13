@@ -121,7 +121,7 @@ function visitsSection(g: LigaGame, hi: number | null) {
     ? (ad ? 'Die einzelnen Aufnahmen kommen beim nächsten Autodarts-Abgleich dazu (Konto → Autodarts → Jetzt abgleichen).' : 'Die einzelnen Aufnahmen kommen beim nächsten 3K-Abgleich dazu.')
     : ad ? 'Autodarts liefert für dieses Spiel keine einzelnen Aufnahmen.'
     : x.none === 'rows' ? 'Die Aufnahmen von 3K ließen sich diesem Spiel nicht zuordnen.'
-    : 'Für dieses Ligaspiel hat 3K keine einzelnen Aufnahmen (nicht jeder Verein zählt mit der 3K-Software).'}</p>`;
+    : 'Für dieses Ligaspiel hat 3K keine einzelnen Aufnahmen (nicht jeder Verein zählt mit der 3K-Software).'}${x.diag ? html`<br><span class="small">(${x.diag})</span>` : nothing}</p>`;
   const n = Math.max(legs, x.s.length);
   const sel = (U.bestSb ??= {}) as Record<string, number>;
   const key = `${g.id}|${hi}`;   // Auswahl je Ansicht: beim erneuten Öffnen über „Bestes Leg“ wieder das markierte Leg
