@@ -779,7 +779,7 @@ async function liveVisits(id: string): Promise<ExtVisits> {
   const r = await invoke('sync-3k', { visits: id }, data.session.access_token);
   if (!r.ok) throw new Error(r.json.error || `Fehler ${r.status}`);
   const d = r.json.diag ?? {};
-  return { ...(r.json.visits ?? {}), diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen` };
+  return { ...(r.json.visits ?? {}), diag: `3K ${d.host ?? '?'}: ${d.rows ?? 0} Zeilen, ${d.mine ?? 0} passend, ${d.legs ?? 0} Legs, ${d.throws ?? 0} Aufnahmen${d.keys ? `, Felder ${d.keys}` : ''}` };
 }
 /** Fehlversuch vergessen, damit erneut geladen wird */
 export function retryVisits(id: string) { if (visitCache.get(id) === 'err') visitCache.delete(id); }
