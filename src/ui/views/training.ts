@@ -6,6 +6,7 @@ import {
   doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
+import { drawOrder, nextOrder, startWith } from '../../domain/order';
 import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../../data/store';
 
 /** Name einer Spielseite: im Doppel der Teamname, sonst der Spieler */
@@ -35,7 +36,7 @@ export const inputMode = (): InputMode => { try { return (localStorage.getItem(M
 export const setInputMode = (m: InputMode) => { try { localStorage.setItem(MODE_KEY, m); } catch { /* egal */ } };
 
 const T = () => (U.tr ??= {
-  gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1, stats: true, restMode: false,
+  gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1, stats: true, restMode: false, draw: false,
   cfg: { x01: { start: 501, legs: 1, dout: true, bull51: false }, cri: { rounds: 20 }, atc: { v: 'D' }, bob: {}, hs: { rounds: 20 }, c121: { attempts: 20, safe: true }, c170: { attempts: 20 }, c80: { rounds: 10 } } as Record<GameType, any>,
 });
 
@@ -47,6 +48,7 @@ function afterVisit(g: Game) {
   if (!done) return persist(g);
   S.cur = null;                                   // erst Spiel schließen, dann speichern (löst Neuzeichnen aus)
   U.result = { g, win: winnerOf(g) };
+  if (!g.tournament) { T().sel = nextOrder(g.pids); T().draw = false; }   // Folgespiel: standardmäßig fängt der Nächste an
   finishGame(g, true);
   setCur(null);
 }
@@ -157,6 +159,24 @@ export function startGame(type: GameType, cfg: any, pids: string[], tournament?:
   setCur(newGame(type, cfg, pids, tournament, stats, names));
 }
 
+/** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
+async function drawAndStart(type: GameType, cfg: any, pids: string[], stats: boolean) {
+  const order = drawOrder(pids);
+  T().sel = order; T().draw = false;
+  await choose('Ausgelost', html`<b>${pname(order[0])}</b> fängt an.${order.length > 2 ? html`<br>Reihenfolge: ${order.map(pname).join(' → ')}` : nothing}`,
+    [{ v: 'go', l: 'Los geht’s', cls: 'pri' }]);
+  startGame(type, cfg, order, undefined, stats);
+}
+
+/** Nach dem Spiel selbst bestimmen, wer anfängt (oder neu losen) */
+async function chooseStarter(g: Game) {
+  const v = await choose('Wer fängt an?', g.pids.length > 2 ? 'Die anderen folgen in der bisherigen Reihenfolge. Beim Auslosen wird die ganze Reihenfolge neu gelost.' : '',
+    [...g.pids.map(p => ({ v: p, l: pname(p) })), { v: '\u0000draw', l: '🎲 Auslosen' }], true);
+  if (v === null) return;
+  if (v === '\u0000draw') return drawAndStart(g.type, g.cfg, g.pids, g.stats !== false);
+  startGame(g.type, g.cfg, startWith(g.pids, v), undefined, g.stats !== false);
+}
+
 // ------------------------------------------------------------------ Ansichten
 function setupView() {
   const t = T(), c = t.cfg[t.gt], mine = me();
@@ -193,11 +213,16 @@ function setupView() {
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button></div></div>
+      ${t.sel.length > 1 ? html`<div><label>Wer fängt an?</label><div class="seg sel">
+        ${t.sel.map((p: string, i: number) => html`<button class=${!t.draw && i === 0 ? 'on' : ''} @click=${() => { t.sel = startWith(t.sel, p); t.draw = false; rerender(); }}>${pname(p)}</button>`)}
+        <button class=${t.draw ? 'on' : ''} @click=${() => { t.draw = true; rerender(); }}>🎲 Auslosen</button></div>
+        <p class="mut small">${t.draw ? `Beim Start wird ausgelost, wer anfängt${t.sel.length > 2 ? ', und die ganze Reihenfolge' : ''}.`
+          : `Reihenfolge: ${t.sel.map(pname).join(' → ')}. Im nächsten Spiel fängt automatisch der Nächste an.`}</p></div>` : nothing}
       <div><label>Statistik</label><div class="seg sel">
         <button class=${t.stats ? 'on' : ''} @click=${() => { t.stats = true; rerender(); }}>Zählt für die Statistik</button>
         <button class=${t.stats ? '' : 'on'} @click=${() => { t.stats = false; rerender(); }}>Nur zum Spaß</button></div>
         ${t.stats ? nothing : html`<p class="mut small">Das Spiel wird nicht in die Statistik und die Durchschnitte übernommen, z. B. beim Spielen mit Freunden zu Hause.</p>`}</div>
-      <div><button class="pri wide" ?disabled=${!t.sel.length} @click=${() => startGame(t.gt, t.cfg[t.gt], t.sel, undefined, t.stats)}>Spiel starten</button></div></div></div>`;
+      <div><button class="pri wide" ?disabled=${!t.sel.length} @click=${() => t.draw && t.sel.length > 1 ? drawAndStart(t.gt, t.cfg[t.gt], t.sel, t.stats) : startGame(t.gt, t.cfg[t.gt], t.sel, undefined, t.stats)}>Spiel starten</button></div></div></div>`;
 }
 
 const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
@@ -408,7 +433,8 @@ function resultView() {
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
-        : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, [...g.pids.slice(1), g.pids[0]], undefined, g.stats !== false)}>Nochmal</button>`}
+        : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>
+          ${g.pids.length > 1 ? html`<button @click=${() => chooseStarter(g)}>Nochmal, Anwurf wählen</button>` : nothing}`}
       <button @click=${() => { U.result = null; rerender(); }}>Anderes Spiel</button>
       ${g.stats === false ? nothing : html`<button @click=${() => { U.result = null; U.st = { per: 90, ...(U.st ?? {}), t: g.type, p: g.pids.includes(S.who?.player ?? '') ? S.who!.player : g.pids[0] }; location.hash = 'statistik'; }}>Zur Statistik</button>`}</div>
 `;
