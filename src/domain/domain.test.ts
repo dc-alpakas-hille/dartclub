@@ -35,6 +35,14 @@ describe('X01 mit Summeneingabe', () => {
     const s = summarize(g).a as X01Summary;
     expect(s).toMatchObject({ pts: 301, darts: 9, n180: 1, coH: 1, coD: 1, hi: 121, best: 9, legsW: 1, legsP: 1 });
   });
+  it('unbekannte Doppel-Darts (-1) zählen nicht in die Checkout-Quote, Rest bleibt richtig', () => {
+    const g = x01();
+    g.visits.push(x01VisitFromTotal(g, 180));
+    g.visits.push(x01VisitFromTotal(g, 81, 3, -1));          // auf 40, Doppel verfehlt, unbekannt wie oft
+    g.visits.push(x01VisitFromTotal(g, 40, 2, -1));
+    const s = summarize(g).a as X01Summary;
+    expect(s).toMatchObject({ pts: 301, darts: 8, coH: 0, coD: 0, legsW: 1, hi: 40 });
+  });
   it('lehnt unmögliche Aufnahmen ab', () => {
     expect(x01CheckTotal(x01(), 179).kind).toBe('invalid');
   });

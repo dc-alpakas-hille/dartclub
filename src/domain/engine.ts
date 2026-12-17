@@ -61,6 +61,9 @@ export function x01BullVisit(g: Game, winner: string): Visit {
  * kann also höchstens (benutzte Darts − kürzester Weg + 1) aufs Doppel geworfen haben; bei Rest 40
  * und einem Dart ist es genau einer. Ohne Check: 3 − (Darts bis zum Doppel).
  */
+/** doubleDarts = -1: bei Eingabe als Aufnahme nicht erfasst (keine Nachfrage) */
+export const DD_UNKNOWN = -1;
+
 export function doubleRange(rest: number, finish: boolean, used = 3): [number, number] {
   const r = checkoutRoute(rest), min = r ? r.length : 4;
   if (finish) return [1, Math.max(1, used - min + 1)];
@@ -149,11 +152,12 @@ function x01Summary(g: Game): Record<string, X01Summary> {
   const out: Record<string, X01Summary> = {};
   g.pids.forEach(p => (out[p] = { pts: 0, darts: 0, f9p: 0, f9d: 0, n100: 0, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 0 }));
   const legVisits = new Map<string, number>(), legDarts = new Map<string, number>(), legsSeen = new Set<string>();
+  const ddUnknown = new Set(g.visits.filter(v => v.doubleDarts < 0).map(v => v.playerId));
   for (const v of g.visits) {
     const s = out[v.playerId], k = v.playerId + ':' + v.leg;
     const n = legVisits.get(k) ?? 0;
     legsSeen.add(k);
-    s.pts += v.score; s.darts += v.dartsThrown; s.coD += v.doubleDarts;
+    s.pts += v.score; s.darts += v.dartsThrown; s.coD += Math.max(0, v.doubleDarts);
     if (n < 3) { s.f9p += v.score; s.f9d += v.dartsThrown; }
     if (v.score === 180) s.n180++; else if (v.score >= 140) s.n140++; else if (v.score >= 100) s.n100++;
     legVisits.set(k, n + 1);
@@ -167,6 +171,8 @@ function x01Summary(g: Game): Record<string, X01Summary> {
     }
   }
   legsSeen.forEach(k => out[k.slice(0, k.lastIndexOf(':'))].legsP++);
+  // Checkout-Quote nur, wenn alle Doppelversuche des Spielers bekannt sind
+  for (const p of ddUnknown) { out[p].coH = 0; out[p].coD = 0; }
   return out;
 }
 
@@ -321,7 +327,7 @@ export function coState(g: Game): CoState {
   let turn = 0;
   for (const v of g.visits) {
     const P = players[v.playerId];
-    P.vis++; P.darts += v.dartsThrown; P.attDarts += v.dartsThrown; P.coD += v.doubleDarts;
+    P.vis++; P.darts += v.dartsThrown; P.attDarts += v.dartsThrown; P.coD += Math.max(0, v.doubleDarts);
     if (!v.bust) P.rest -= v.score;
     if (v.finish || P.vis >= 3) {
       if (v.finish) {
@@ -360,7 +366,7 @@ export function c80State(g: Game): C80State {
   g.pids.forEach(p => (players[p] = { idx: 0, target: T[0] ?? null, tries: 0, visits: 0, darts: 0, first: 0, coD: 0, done: !T.length }));
   for (const v of g.visits) {
     const P = players[v.playerId];
-    P.visits++; P.darts += v.dartsThrown; P.coD += v.doubleDarts; P.tries++;
+    P.visits++; P.darts += v.dartsThrown; P.coD += Math.max(0, v.doubleDarts); P.tries++;
     if (v.finish) {
       if (P.tries === 1) P.first++;
       P.idx++; P.tries = 0; P.target = T[P.idx] ?? null; P.done = P.idx >= T.length;

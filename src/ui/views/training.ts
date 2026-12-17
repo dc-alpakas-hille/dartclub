@@ -3,7 +3,7 @@ import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
   AT, CT, c80State, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
-  doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
+  DD_UNKNOWN, doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
@@ -103,25 +103,12 @@ async function x01Total(g: Game, score: number) {
       [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n < chk.minDarts })), true);
     if (u === null) return;
     used = u;
-    if (chk.askDouble) {
-      // nur mögliche Werte anbieten; ist es eindeutig (z. B. Rest 40 mit 1 Dart), gar nicht erst fragen
-      const [lo, hi] = doubleRange(r, true, used);
-      if (lo === hi) dd = lo;
-      else {
-        const d = await choose('Darts aufs Doppel', `Wie viele dieser ${used} Darts gingen aufs Doppel (mit dem Treffer)?`,
-          [1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n < lo || n > hi })), true);
-        if (d === null) return;
-        dd = d;
-      }
-    }
+    // Keine Nachfrage mehr nach Darts aufs Doppel: nur wenn es eindeutig ist (z. B. Rest 40 mit 1 Dart),
+    // wird der Wert übernommen, sonst als unbekannt (-1) gespeichert. Die Checkout-Quote kommt dann aus Einzeldart-Eingaben.
+    if (chk.askDouble) { const [lo, hi] = doubleRange(r, true, used); dd = lo === hi ? lo : DD_UNKNOWN; }
   } else if (chk.askDouble) {
     const [, hi] = doubleRange(r, false);
-    if (hi > 0) {
-      const d = await choose(`${chk.kind === 'bust' ? 'Überworfen. ' : ''}Darts aufs Doppel?`, `Du standest auf ${r}. Wie viele Darts gingen aufs Doppel?`,
-        [0, 1, 2, 3].map(n => ({ v: n, l: String(n), disabled: n > hi })), true);
-      if (d === null) return;
-      dd = d;
-    }
+    dd = hi > 0 ? DD_UNKNOWN : 0;
   }
   T().inp = '';
   push(g, x01VisitFromTotal(g, score, used, dd));
@@ -209,7 +196,7 @@ function setupView() {
       ${t.gt !== 'cri' ? html`<div><label>Eingabe</label><div class="seg sel">
         <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt${t.gt === 'x01' ? ' (z. B. 60)' : ''}</button>
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln${t.gt === 'x01' ? ' (z. B. T20)' : ''}</button></div>
-        <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Bei Einzeldarts erkennt die App Checkout und Darts aufs Doppel selbst.' : ''}</p></div>` : nothing}
+        <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button></div></div>

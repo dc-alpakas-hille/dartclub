@@ -19,7 +19,7 @@ export function x01Report(g: Game, name: (p: string) => string, minutes?: number
   /** Ø der ersten n Darts je Leg, über alle Legs */
   const firstN = (p: string, n: number) => avg(legs.flatMap(l => of(p, l).filter(v => !isBullOff(v)).slice(0, n / 3)));
   const band = (p: string, lo: number, hi: number) => of(p).filter(v => !v.bust && v.score >= lo && v.score < hi).length;
-  const coLeg = (p: string, l?: number) => { const vs = of(p, l).filter(v => !isBullOff(v)); return { h: vs.filter(v => v.finish).length, d: vs.reduce((a, v) => a + v.doubleDarts, 0) }; };
+  const coLeg = (p: string, l?: number) => { const vs = of(p, l).filter(v => !isBullOff(v)); if (vs.some(v => v.doubleDarts < 0)) return { h: 0, d: 0 }; return { h: vs.filter(v => v.finish).length, d: vs.reduce((a, v) => a + v.doubleDarts, 0) }; };
   const pct = (x: { h: number; d: number }) => (x.d ? fmt((x.h / x.d) * 100, 1) + ' %' : '–');
   const row = (label: string, cells: unknown[]) => html`<tr><td>${label}</td>${cells.map(x => html`<td class="r">${x}</td>`)}</tr>`;
   const tbl = (title: string, head: string[], rows: unknown) => html`<h4>${title}</h4><div class="rtw"><table class="t rt"><thead><tr><th></th>${head.map(h => html`<th class="r">${h}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
