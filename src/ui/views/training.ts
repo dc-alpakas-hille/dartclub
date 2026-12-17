@@ -175,7 +175,7 @@ async function addBot() {
   const t = T();
   if (t.sel.length >= 4) return toast('Maximal 4 Spieler');
   const v = await choose('Computergegner', 'Wie stark soll der Computer spielen? Die Zahl ist sein ungefährer 3-Dart-Durchschnitt.',
-    BOT_LEVELS.map(l => ({ v: String(l.avg), l: `Ø ${l.avg}  ·  ${l.avg <= 40 ? 'Einsteiger' : l.avg <= 60 ? 'Hobby' : l.avg <= 80 ? 'Ligaspieler' : 'Stark'}` })), true);
+    BOT_LEVELS.map(l => ({ v: String(l.avg), l: `Ø ${l.avg}  ·  ${l.label}` })), true);
   if (!v) return;
   let n = 1;
   while (t.sel.includes(botId(Number(v), n))) n++;

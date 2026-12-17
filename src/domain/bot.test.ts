@@ -19,8 +19,8 @@ function avg(level: number, legs = 400) {
 
 describe('Computergegner', () => {
   it('trifft ungefähr seinen Durchschnitt', () => {
-    for (const L of [30, 60, 90]) expect(Math.abs(avg(L) - L)).toBeLessThan(L * 0.15);
-    expect(avg(100)).toBeGreaterThan(avg(50));
+    for (const L of [30, 45, 65, 80]) expect(Math.abs(avg(L) - L)).toBeLessThan(L * 0.15);
+    expect(avg(80)).toBeGreaterThan(avg(50));
   });
   it('zielt sinnvoll', () => {
     expect(aimFor(501, true)).toBe('T20');

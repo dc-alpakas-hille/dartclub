@@ -14,10 +14,12 @@ import type { Dart } from './types';
 export const BOT_PREFIX = 'bot:';
 export const isBot = (pid: string | null | undefined): boolean => !!pid && pid.startsWith(BOT_PREFIX);
 
-/** Stufen: Ziel-Durchschnitt und die dafür eingestellte Treffergenauigkeit */
-export const BOT_LEVELS: { avg: number; acc: number }[] = [
-  { avg: 30, acc: 0.055 }, { avg: 40, acc: 0.104 }, { avg: 50, acc: 0.168 }, { avg: 60, acc: 0.238 },
-  { avg: 70, acc: 0.313 }, { avg: 80, acc: 0.375 }, { avg: 90, acc: 0.456 }, { avg: 100, acc: 0.529 },
+/** Stufen: Ziel-Durchschnitt, Bezeichnung und die dafür eingestellte Treffergenauigkeit */
+export const BOT_LEVELS: { avg: number; label: string; acc: number }[] = [
+  { avg: 30, label: 'Einsteiger', acc: 0.055 }, { avg: 40, label: 'Hobby', acc: 0.104 },
+  { avg: 45, label: 'Liga', acc: 0.136 }, { avg: 50, label: 'Liga', acc: 0.168 }, { avg: 55, label: 'Liga', acc: 0.203 },
+  { avg: 60, label: 'Liga', acc: 0.238 }, { avg: 65, label: 'Liga', acc: 0.2755 }, { avg: 70, label: 'Liga', acc: 0.313 },
+  { avg: 80, label: 'Stark', acc: 0.375 },
 ];
 
 /** Spieler-ID eines Computers: bot:<Ø>:<laufende Nummer>, damit mehrere gleich starke möglich sind */
