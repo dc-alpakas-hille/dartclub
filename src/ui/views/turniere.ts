@@ -12,7 +12,7 @@ import { U, choose, confirm, rerender, toast } from '../core';
 import { addGuest } from '../players';
 import { liveLine, openLive } from './live';
 import { openReport, reportPage } from './statistik';
-import { startGame } from './training';
+import { startGame, trainingView } from './training';
 
 const FMT: Record<TourCfg['fmt'], string> = { ko: 'K.-o.-System', grp: 'Gruppen + K.-o.', liga: 'Jeder gegen jeden' };
 const BO = [1, 3, 5, 7, 9];
@@ -243,7 +243,7 @@ function detailView(t: Tournament) {
     if (!m.board && fb) callBoard(t.id, m.key, fb, m.a!, m.b!);
     startGame('x01', { start: t.cfg.start, legs: (m.bo + 1) / 2, dout: t.cfg.dout, bull51: true }, pids, { id: t.id, matchKey: m.key, slots },
       t.cfg.stats !== false && !t.cfg.pairs, Object.fromEntries(slots.map((s, i) => [pids[i], en(t, s)])));
-    location.hash = 'training';
+    scrollTo(0, 0); rerender();   // Turnierspiel bleibt im Reiter Turniere
   };
   const row = (m: TMatch) => { const lv = S.live.find(l => l.tournamentId === t.id && l.matchKey === m.key); return html`<div class="mr"><div><div class="lg">${stn(m)} · Bo${m.bo}${m.board ? ' · Board ' + m.board : ''}</div><b>${en(t, m.a)}</b> gegen <b>${en(t, m.b)}</b>
     ${lv ? html`<button class="livebadge" @click=${() => openLive(lv.id)}><span class="livedot"></span> LIVE · ${liveLine(lv.g)}</button>` : nothing}</div>
@@ -313,6 +313,8 @@ const tsorted = () => {
 };
 
 export function turniereView() {
+  // laufendes Turnierspiel (und sein Ergebnis) wird hier gezählt, nicht unter Training
+  if ((S.cur?.tournament && !U.result) || (U.result as { g?: { tournament?: unknown } } | null)?.g?.tournament) return trainingView();
   if (U.tv === 'new') return newView();
   const t = U.tv && S.tournaments.find(x => x.id === U.tv);
   if (t && U.rep) return reportPage('Zurück zum Turnier', U.repFrom ?? '');

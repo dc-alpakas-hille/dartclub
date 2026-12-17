@@ -439,7 +439,7 @@ function resultView() {
     <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p], p).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
     <div class="rs" style="margin-top:14px">
-      ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
+      ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; if (location.hash.slice(1) === 'turniere') rerender(); else location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>
           ${g.pids.length > 1 ? html`<button @click=${() => chooseStarter(g)}>Nochmal, Anwurf wählen</button>` : nothing}`}
       <button @click=${() => { U.result = null; rerender(); }}>Anderes Spiel</button>
@@ -456,7 +456,8 @@ export function trainingView() {
 
 /** Tastatur: Ziffern und Enter für die Summeneingabe, bei Einzeldarts nichts */
 addEventListener('keydown', e => {
-  if (location.hash.slice(1) !== 'training' || !S.cur || document.querySelector('#dlg .ov')) return;
+  const h = location.hash.slice(1);
+  if (!(h === 'training' || (h === 'turniere' && S.cur?.tournament)) || !S.cur || document.querySelector('#dlg .ov')) return;
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
   const k = U.keyHandler as ((v: string) => void) | null;
   if (!k) return;

@@ -39,11 +39,12 @@ function shell() {
   // Spielansicht am Handy: kompakter, damit Anzeige und Tastenfeld ohne Scrollen passen
   applyTheme(phase === 'viewer');
   document.documentElement.classList.toggle('tv', phase === 'viewer');
-  document.documentElement.classList.toggle('ingame', loggedIn && v === 'training' && !!S.cur && !U.result);
+  const tourGame = !!S.cur?.tournament;
+  document.documentElement.classList.toggle('ingame', loggedIn && (v === 'training' || (v === 'turniere' && tourGame)) && !!S.cur && !U.result);
   return html`<header class="top"><div class="wrap">
       <div class="brand">${logo}<div><h1>DC Alpakas Hille</h1><span>Vereins-App</span></div></div>
       ${loggedIn ? html`<a class="who" href="#konto">${who || 'Konto'}</a>` : phase === 'viewer' ? html`<span class="who">Zuschauer</span>` : nothing}</div>
-    ${loggedIn && !m?.mustChange ? html`<nav class="wrap tabs">${TABS.map(([k, l]) => html`<a href="#${k}" class=${v === k ? 'on' : ''}>${l}${k === 'training' && S.cur ? html`<i class="live" aria-label="Spiel läuft"></i>` : nothing}${k === 'live' && S.live.length ? html`<b class="lcount">${S.live.length}</b>` : nothing}</a>`)}</nav>` : nothing}
+    ${loggedIn && !m?.mustChange ? html`<nav class="wrap tabs">${TABS.map(([k, l]) => html`<a href="#${k}" class=${v === k ? 'on' : ''}>${l}${S.cur && k === (tourGame ? 'turniere' : 'training') ? html`<i class="live" aria-label="Spiel läuft"></i>` : nothing}${k === 'live' && S.live.length ? html`<b class="lcount">${S.live.length}</b>` : nothing}</a>`)}</nav>` : nothing}
     </header>
     ${__MOCK__ ? html`<div class="demo">Vorschau mit Beispieldaten, nichts wird an einen Server geschickt · Vereinscode ALPAKA · PIN 1234</div>` : nothing}
     ${loggedIn && S.authErr ? html`<div class="demo">Anmeldung abgelaufen · ${S.pending} Änderungen sind sicher auf dem Gerät gespeichert · <button class="lnk" @click=${() => location.reload()}>Neu laden und anmelden</button></div>` : nothing}
