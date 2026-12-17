@@ -175,7 +175,7 @@ async function addBot() {
   const t = T();
   if (t.sel.length >= 4) return toast('Maximal 4 Spieler');
   const v = await choose('Computergegner', 'Wie stark soll der Computer spielen? Die Zahl ist sein ungefährer 3-Dart-Durchschnitt.',
-    BOT_LEVELS.map(l => ({ v: String(l.avg), l: `Ø ${l.avg}  ·  ${l.label}` })), true);
+    BOT_LEVELS.map(l => ({ v: String(l.avg), l: `Ø ${l.avg} · ${l.label}`, cls: "lvl" })), true);
   if (!v) return;
   let n = 1;
   while (t.sel.includes(botId(Number(v), n))) n++;
@@ -234,9 +234,9 @@ function setupView() {
         <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
-        <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button>
-        ${t.gt === 'x01' ? html`${t.sel.filter(isBot).map((b: string) => html`<button class="on" title="Computer entfernen" @click=${() => toggle(b)}>${t.sel.indexOf(b) + 1}. ${pname(b)} ✕</button>`)}
-          <button @click=${addBot}>+ Computer</button>` : nothing}</div></div>
+        <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
+        ${t.gt === 'x01' ? html`${t.sel.filter(isBot).map((b: string) => html`<button class="on botsel" title="Computer entfernen" @click=${() => toggle(b)}>🖥 ${t.sel.indexOf(b) + 1}. ${pname(b)} ✕</button>`)}
+          <button class="addbtn bot" title="Computergegner mit wählbarer Stärke" @click=${addBot}>🖥 + Computer</button>` : nothing}</div></div>
       ${t.sel.length > 1 ? html`<div><label>Wer fängt an?</label><div class="seg sel">
         ${t.sel.map((p: string, i: number) => html`<button class=${!t.draw && i === 0 ? 'on' : ''} @click=${() => { t.sel = startWith(t.sel, p); t.draw = false; rerender(); }}>${pname(p)}</button>`)}
         <button class=${t.draw ? 'on' : ''} @click=${() => { t.draw = true; rerender(); }}>🎲 Auslosen</button></div>

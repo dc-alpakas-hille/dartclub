@@ -370,3 +370,11 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
   .ingame .gm.duo .pc .last{margin-top:auto}.ingame .gm.duo .pc .last span{font-size:clamp(18px,3.6vh,30px)}
   .ingame .gm.duo .pc .st{font-size:clamp(12px,1.9vh,15px)}
 }
+
+/* Spielerauswahl: Gast und Computer deutlich als Zusatz-Knöpfe */
+.seg button.addbtn{border:2px dashed var(--a);color:var(--a);background:color-mix(in srgb,var(--a) 10%,transparent);font-weight:700}
+.seg button.addbtn:hover{background:color-mix(in srgb,var(--a) 20%,transparent)}
+.seg button.addbtn.bot{border-color:#2f7dd1;color:#2f7dd1;background:color-mix(in srgb,#2f7dd1 10%,transparent)}
+.seg button.addbtn.bot:hover{background:color-mix(in srgb,#2f7dd1 20%,transparent)}
+.seg button.botsel.on{background:#2f7dd1;border-color:#2f7dd1;color:#fff}
+#dlg .kp button.lvl{font-size:17px;line-height:1.25;padding:10px 6px;white-space:normal;min-height:56px}

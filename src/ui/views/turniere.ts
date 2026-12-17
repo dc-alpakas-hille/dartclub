@@ -90,7 +90,7 @@ function newView() {
       <div class="seg sel">
         ${all.map(p => html`<button class=${o.players.includes(p.id) ? 'on' : ''} @click=${() => { const i = o.players.indexOf(p.id); if (i >= 0) o.players.splice(i, 1); else o.players.push(p.id); rerender(); }}>${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`)}
         <button @click=${() => { o.players = n === all.length ? [] : all.map(p => p.id); rerender(); }}>${n === all.length ? 'Keine' : 'Alle'}</button>
-        <button @click=${async () => { const id = await addGuest(); if (id) o.players.push(id); rerender(); }}>+ Gast</button></div>
+        <button @click=${async () => { const id = await addGuest(); if (id) o.players.push(id); rerender(); }} class="addbtn">👤 + Gast</button></div>
       ${o.dbl && o.players.length ? html`<div class="teams">${pairsOf().map(([a, b], i) => html`<span class="chip y">Team ${i + 1}: ${pname(a)} & ${pname(b)}</span>`)}
           ${o.players.length % 2 ? html`<span class="chip o">${pname(o.players[o.players.length - 1])} sucht noch Partner</span>` : nothing}</div>
         <button @click=${() => { for (let i = o.players.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o.players[i], o.players[j]] = [o.players[j], o.players[i]]; } rerender(); }}>🎲 Teams zufällig zusammenlosen</button>` : nothing}</div>
@@ -141,7 +141,7 @@ function openView(t: Tournament) {
         : html`<p class="mut small">Noch niemand angemeldet.</p>`}
       <h3 style="margin-top:14px">Weitere anmelden</h3>
       <div class="seg sel">${others.map(p => html`<button @click=${() => tourRegister(t.id, p.id, true)}>+ ${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`)}
-        <button @click=${async () => { const id = await addGuest(); if (id) tourRegister(t.id, id, true); }}>+ Gast</button></div>
+        <button @click=${async () => { const id = await addGuest(); if (id) tourRegister(t.id, id, true); }} class="addbtn">👤 + Gast</button></div>
       <p class="mut small">Jeder kann hier sich und andere an- und abmelden, z. B. am Abend am Vereinstablet.</p></section>
     <section class="card ts"><h3>Turnierform</h3>
       <p><b>${FMT[cfg.fmt]}</b> · ${planInfo(cfg, n)}<br><span class="mut small">${t.cfg.auto ? 'Automatisch nach Anmeldungen: unter 8 jeder gegen jeden, ab 8 Gruppen mit K.-o.-Runde.' : 'Von Hand eingestellt.'}
