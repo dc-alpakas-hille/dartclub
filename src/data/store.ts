@@ -9,6 +9,7 @@ import { del, get, set } from 'idb-keyval';
 import { summarize, winnerOf, legsOf } from '../domain/engine';
 import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
 import type { Appearance, RuleCtx } from '../domain/rules';
+import { botName, isBot } from '../domain/bot';
 import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { invoke, sb } from './supabase';
@@ -99,7 +100,7 @@ export const isDevice = () => !!S.who?.device;
 /** Kapitän dieser Mannschaft (oder Admin): darf für andere zusagen und aufstellen */
 export const canManage = (teamId: string) => isAdmin() || !!me()?.captainOf?.includes(teamId);
 export const player = (id: string | null | undefined) => S.players.find(p => p.id === id);
-export const pname = (id: string | null | undefined) => player(id)?.name ?? '?';
+export const pname = (id: string | null | undefined) => (isBot(id) ? botName(id!) : player(id)?.name ?? '?');
 export const active = () => S.players.filter(p => !p.archived && (p.kind !== 'gast' || p.guestDay === today()));
 export const team = (id: string) => S.teams.find(t => t.id === id);
 
@@ -513,8 +514,9 @@ export function setCur(g: Game | null) { S.cur = g; emit(); }
 
 /** Spiel abschließen und speichern. complete=false: vorzeitig beendet. */
 export function finishGame(g: Game, complete: boolean) {
-  const sums = summarize(g), win = complete ? winnerOf(g) : null;
-  const pids = g.pids.filter(p => g.visits.some(v => v.playerId === p));
+  const sums = summarize(g), w = complete ? winnerOf(g) : null, win = isBot(w) ? null : w;
+  // Computergegner werden nicht gespeichert: nur die Spieler und ihre Aufnahmen
+  const pids = g.pids.filter(p => !isBot(p) && g.visits.some(v => v.playerId === p));
   if (!pids.length) return null;
   const allDarts = g.visits.every(v => v.darts), noDarts = g.visits.every(v => !v.darts);
   const payload: Record<string, unknown> = {
@@ -523,7 +525,7 @@ export function finishGame(g: Game, complete: boolean) {
     started_at: g.startedAt, ended_at: new Date().toISOString(), complete, in_stats: g.stats !== false,
     input_mode: allDarts ? 'darts' : noDarts ? 'visit' : null, device: S.who?.device ?? null,
     players: pids.map(p => ({ player_id: p, seat: g.pids.indexOf(p), won: p === win, summary: sums[p] })),
-    visits: g.visits.map(v => ({
+    visits: g.visits.filter(v => !isBot(v.playerId)).map(v => ({
       seq: v.seq, player_id: v.playerId, leg: v.leg, score: v.score, darts: v.darts ?? null, darts_thrown: v.dartsThrown,
       double_darts: v.doubleDarts, bust: v.bust, finish: v.finish, rest_before: v.restBefore ?? null, target: v.target ?? null,
     })),

@@ -1,3 +1,4 @@
+import { BOT_LEVELS, botAvg, botId, botVisit, isBot } from '../../domain/bot';
 import { html, nothing, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
@@ -85,9 +86,12 @@ async function bullOff(g: Game) {
 
 /** Rückgängig: entfernt immer den zuletzt eingegebenen Dart bzw. die letzte Aufnahme */
 function undo(g: Game) {
+  if (isBot(currentPlayer(g))) { if (botTimer) { clearTimeout(botTimer); botTimer = null; } g.buf = []; }
   if (g.buf?.length) { g.buf.pop(); return persist(g); }
+  // Aufnahmen des Computers mit zurücknehmen, bis die letzte eigene Aufnahme weg ist
+  while (g.visits.length && isBot(g.visits[g.visits.length - 1].playerId)) g.visits.pop();
   const v = g.visits.pop();
-  if (!v) { toast('Nichts rückgängig zu machen'); return; }
+  if (!v) { toast('Nichts rückgängig zu machen'); return persist(g); }
   if (v.darts && v.darts.length) g.buf = v.darts.slice(0, -1);
   T().inp = '';
   persist(g);
@@ -132,6 +136,25 @@ function addDart(g: Game, d: Dart) {
   else persist(g);
 }
 
+/** Computer am Zug: nach kurzer Pause Dart für Dart werfen (sichtbar), dann die Aufnahme buchen */
+let botTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleBot(g: Game) {
+  const cp = currentPlayer(g);
+  if (botTimer || g.type !== 'x01' || !cp || !isBot(cp) || winnerOf(g) || document.querySelector('#dlg .ov')) return;
+  const cur = x01Cur(g), darts = botVisit(cur.rest, (g.cfg as X01Cfg).dout, botAvg(cp));
+  const step = (i: number) => {
+    botTimer = setTimeout(() => {
+      botTimer = null;
+      if (S.cur !== g || currentPlayer(g) !== cp) return;
+      if (i < darts.length) { g.buf = darts.slice(0, i + 1); rerender(); return step(i + 1); }
+      const v = x01VisitFromDarts(g, darts);
+      g.buf = [];
+      if (v) { if (g.inputMode !== 'darts') delete v.darts; push(g, v); } else persist(g);
+    }, i === 0 ? 700 : 550);
+  };
+  step(0);
+}
+
 function newGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true, names?: Record<string, string>): Game {
   return { id: uuid(), type, cfg: prepCfg(type, cfg), pids: [...pids], visits: [], startedAt: new Date().toISOString(), inputMode: inputMode(), tournament, stats, names, buf: [] };
 }
@@ -147,6 +170,18 @@ export function startGame(type: GameType, cfg: any, pids: string[], tournament?:
 }
 
 /** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
+/** Computergegner mit wählbarer Stärke (nur X01) */
+async function addBot() {
+  const t = T();
+  if (t.sel.length >= 4) return toast('Maximal 4 Spieler');
+  const v = await choose('Computergegner', 'Wie stark soll der Computer spielen? Die Zahl ist sein ungefährer 3-Dart-Durchschnitt.',
+    BOT_LEVELS.map(l => ({ v: String(l.avg), l: `Ø ${l.avg}  ·  ${l.avg <= 40 ? 'Einsteiger' : l.avg <= 60 ? 'Hobby' : l.avg <= 80 ? 'Ligaspieler' : 'Stark'}` })), true);
+  if (!v) return;
+  let n = 1;
+  while (t.sel.includes(botId(Number(v), n))) n++;
+  t.sel.push(botId(Number(v), n)); rerender();
+}
+
 async function drawAndStart(type: GameType, cfg: any, pids: string[], stats: boolean) {
   const order = drawOrder(pids);
   T().sel = order; T().draw = false;
@@ -199,7 +234,9 @@ function setupView() {
         <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
-        <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button></div></div>
+        <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }}>+ Gast</button>
+        ${t.gt === 'x01' ? html`${t.sel.filter(isBot).map((b: string) => html`<button class="on" title="Computer entfernen" @click=${() => toggle(b)}>${t.sel.indexOf(b) + 1}. ${pname(b)} ✕</button>`)}
+          <button @click=${addBot}>+ Computer</button>` : nothing}</div></div>
       ${t.sel.length > 1 ? html`<div><label>Wer fängt an?</label><div class="seg sel">
         ${t.sel.map((p: string, i: number) => html`<button class=${!t.draw && i === 0 ? 'on' : ''} @click=${() => { t.sel = startWith(t.sel, p); t.draw = false; rerender(); }}>${pname(p)}</button>`)}
         <button class=${t.draw ? 'on' : ''} @click=${() => { t.draw = true; rerender(); }}>🎲 Auslosen</button></div>
@@ -260,6 +297,12 @@ function hsInput(g: Game) {
 
 function x01Input(g: Game) {
   const t = T(), cp = currentPlayer(g), mode = g.inputMode;
+  if (isBot(cp)) {
+    const buf = g.buf ?? [], e = x01EvalDarts(g, buf);
+    return html`<div class="card inp botturn"><div class="mut small">${pname(cp)} wirft …</div>${slots(buf)}
+      <div class="adsum">${buf.length ? `Aufnahme ${e.sum} · Rest ${e.rest}` : 'Zielt …'}</div>
+      <p class="mut small">Mit „Rückgängig“ nimmst du deine letzte Aufnahme samt Computerwurf zurück.</p></div>`;
+  }
   if (mode === 'darts') {
     const buf = g.buf ?? [], e = x01EvalDarts(g, buf);
     return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · Dart ${Math.min(3, buf.length + 1)} von 3</div>
@@ -302,6 +345,7 @@ function lastScores(g: Game, pid: string, leg?: number, n = 5) {
 
 function gameView(g: Game) {
   const t = T(), cp = currentPlayer(g), sum = summarize(g);
+  if (!RO) scheduleBot(g);
   if (!RO) U.keyHandler = null;
   const switchMode = () => { g.inputMode = g.inputMode === 'darts' ? 'visit' : 'darts'; g.buf = []; t.inp = ''; setInputMode(g.inputMode); persist(g); };
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
