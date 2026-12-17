@@ -321,6 +321,7 @@ function gameView(g: Game) {
   const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
     <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${g.type === 'hs' ? ` · ${(g.cfg as HsCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
     ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
+      ${g.visits.length === 0 && g.pids.length > 1 ? html`<button title="Wer anfängt, solange noch nicht geworfen wurde" @click=${() => swapStarter(g)}>⇄ Anwurf tauschen</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div>`}</div>`;
   let sb: TemplateResult, inp: TemplateResult;
   if (g.type === 'x01') {
@@ -332,6 +333,7 @@ function gameView(g: Game) {
       return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span>${c.legs > 1 ? html`<span class="legsn" title="gewonnene Legs (${c.legs} zum Sieg)"><small>Legs</small><b>${x.legs}</b></span>` : nothing}</div>
         <div class="big">${rest}</div><div class="co">${ro ? ro.join(' · ') : ''}</div>
         <div class="avgs"><span><small>Ø Leg</small><b>${fmt(la[p][s.leg] ?? NaN)}</b></span><span><small>Ø Spiel</small><b>${fmt((sum[p] as X01Summary).darts ? ((sum[p] as X01Summary).pts / (sum[p] as X01Summary).darts) * 3 : NaN)}</b></span></div>
+        <div class="cnt"><span><small>100+</small><b>${(sum[p] as X01Summary).n100}</b></span><span><small>140+</small><b>${(sum[p] as X01Summary).n140}</b></span><span><small>180</small><b>${(sum[p] as X01Summary).n180}</b></span></div>
         ${lastScores(g, p, s.leg)}
         <div class="st">${(sum[p] as X01Summary).darts} Darts</div></div>`;
     })}</div>`;
@@ -396,7 +398,25 @@ function gameView(g: Game) {
       : html`<div class="hits">${[0, 1, 2, 3].map(n => html`<button @click=${() => push(g, hitVisit(g, n))}>${n}</button>`)}</div>
         <p class="mut small" style="text-align:center">Treffer in dieser Aufnahme${g.type === 'atc' ? ' (jeder Treffer rückt ein Feld weiter)' : ''}</p>`}</div>`;
   }
-  return html`${bar}<div class="gm">${sb}${inp}</div>`;
+  // 1 gegen 1 bei X01: großes Scoreboard (Tablet quer, Bildschirmspiegelung)
+  return html`${bar}<div class="gm ${g.type === 'x01' && g.pids.length === 2 ? 'duo' : ''}">${sb}${inp}</div>`;
+}
+
+/** Vor dem ersten Wurf: Anwurf tauschen (2 Spieler) bzw. wählen, wer anfängt (3–4 Spieler) */
+async function swapStarter(g: Game) {
+  if (g.visits.length) return;
+  let pids: string[];
+  if (g.pids.length === 2) pids = [g.pids[1], g.pids[0]];
+  else {
+    const v = await choose('Wer fängt an?', '', g.pids.map(p => ({ v: p, l: pname(p) })), true);
+    if (!v) return;
+    pids = startWith(g.pids, v);
+  }
+  // Turnierspiel: die Zuordnung Spieler → Turnierplatz muss mitwandern
+  if (g.tournament?.slots && g.pids.length === 2) g.tournament.slots = [g.tournament.slots[1], g.tournament.slots[0]];
+  g.pids = pids; g.buf = []; T().inp = '';
+  persist(g);
+  toast(`${pname(pids[0])} wirft an`);
 }
 
 async function abort(g: Game) {
