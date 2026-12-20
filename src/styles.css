@@ -384,3 +384,9 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .c80btn .checkbtn small{font-size:14px;font-weight:600;opacity:.9}
 .c80btn .checkbtn:disabled{opacity:.35}
 .c80miss{width:100%;min-height:64px;font-size:22px;font-weight:800;border-radius:12px;background:var(--r);border-color:var(--r);color:#fff}
+/* Check80: Übersicht aller Zahlen (gecheckt mit Versuchen, aktuelle markiert) */
+.c80ov{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:5px;margin-top:8px}
+.c80ov span{display:flex;flex-direction:column;align-items:center;padding:4px 2px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--mut);line-height:1.1}
+.c80ov b{font-size:17px;font-variant-numeric:tabular-nums}.c80ov small{font-size:11px;font-weight:600;min-height:12px}
+.c80ov .ok{background:var(--g);border-color:var(--g);color:light-dark(#fff,#0e0e0e)}
+.c80ov .now{border:2px solid var(--ab);background:var(--as);color:var(--ink)}

@@ -399,7 +399,11 @@ function gameView(g: Game) {
       return html`<div class="pc ${isCur ? 'cur' : ''} ${x.done ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.idx}/${N} gecheckt</span></div>
         <div class="big">${x.done ? '✓' : rest}</div><div class="co">${x.done ? 'alle geschafft' : ro ? ro.join(' · ') : ''}</div>
         ${x.done ? nothing : html`<div class="cnt"><span><small>Versuch bei ${rest}</small><b>${x.tries + 1}</b></span><span><small>Zahl</small><b>${x.idx + 1}/${N}</b></span><span><small>Versuche gesamt</small><b>${x.visits}</b></span></div>`}
-        ${x.per.length ? html`<div class="last">${[...x.per].reverse().slice(0, 6).map(([n, t], k) => html`<span class=${k ? '' : 'new'} title=${`${n} nach ${t} ${t === 1 ? 'Versuch' : 'Versuchen'} gecheckt`}>${n} ✓ ${t}×</span>`)}</div>` : nothing}</div>`;
+        <div class="c80ov" aria-label="Übersicht der Zahlen">${(g.cfg as C80Cfg).targets.map((n, k) => {
+          const d = x.per[k], cur = k === x.idx && !x.done;
+          return html`<span class=${d ? 'ok' : cur ? 'now' : ''} title=${d ? `${n} nach ${d[1]} ${d[1] === 1 ? 'Versuch' : 'Versuchen'} gecheckt` : cur ? `${n}: ${x.tries + 1}. Versuch` : `${n}: noch offen`}>
+            <b>${n}</b><small>${d ? `✓ ${d[1]}×` : cur ? `${x.tries + 1}. V.` : ''}</small></span>`;
+        })}</div></div>`;
     })}</div>`;
     inp = RO ? (nothing as any) : c80Input(g);
   } else if (g.type === 'hs') {
