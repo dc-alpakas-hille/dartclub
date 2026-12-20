@@ -353,7 +353,7 @@ export function coState(g: Game): CoState {
 
 // ======================================================================= Check80
 
-export interface C80Player { idx: number; target: number | null; tries: number; visits: number; darts: number; first: number; coD: number; done: boolean }
+export interface C80Player { idx: number; target: number | null; tries: number; visits: number; darts: number; first: number; coD: number; done: boolean; per: [number, number, 0 | 1][] }
 export interface C80State { players: Record<string, C80Player>; turn: number; over: boolean; winner: string | null }
 
 /**
@@ -363,12 +363,13 @@ export interface C80State { players: Record<string, C80Player>; turn: number; ov
  */
 export function c80State(g: Game): C80State {
   const T = (g.cfg as C80Cfg).targets, players: Record<string, C80Player> = {};
-  g.pids.forEach(p => (players[p] = { idx: 0, target: T[0] ?? null, tries: 0, visits: 0, darts: 0, first: 0, coD: 0, done: !T.length }));
+  g.pids.forEach(p => (players[p] = { idx: 0, target: T[0] ?? null, tries: 0, visits: 0, darts: 0, first: 0, coD: 0, done: !T.length, per: [] }));
   for (const v of g.visits) {
     const P = players[v.playerId];
     P.visits++; P.darts += v.dartsThrown; P.coD += Math.max(0, v.doubleDarts); P.tries++;
     if (v.finish) {
       if (P.tries === 1) P.first++;
+      P.per.push([P.target!, P.tries, 1]);
       P.idx++; P.tries = 0; P.target = T[P.idx] ?? null; P.done = P.idx >= T.length;
     }
   }
@@ -378,6 +379,20 @@ export function c80State(g: Game): C80State {
   const turn = open.length ? g.pids.indexOf(open.reduce((b, p) => (players[p].visits < players[b].visits ? p : b), open[0])) : 0;
   const winner = over ? fin.reduce((b, p) => (players[p].visits < players[b].visits || (players[p].visits === players[b].visits && players[p].darts < players[b].darts) ? p : b), fin[0]) : null;
   return { players, turn, over, winner };
+}
+
+/**
+ * Check80-Aufnahme ohne Punkteeingabe: gecheckt mit 1–3 Darts oder nicht gecheckt (darts = 0).
+ * Darts aufs Doppel sind dabei nicht bekannt (DD_UNKNOWN).
+ */
+export function c80Visit(g: Game, darts: 0 | 1 | 2 | 3): Visit {
+  const { pid, rest, leg, target } = x01Cur(g), fin = darts > 0;
+  return { seq: nextSeq(g), playerId: pid, leg, score: fin ? rest : 0, dartsThrown: fin ? darts : 3, doubleDarts: DD_UNKNOWN, bust: false, finish: fin, restBefore: rest, target };
+}
+
+/** Versuche je Zahl inkl. der zuletzt offenen Zahl (falls schon versucht) */
+export function c80Per(P: C80Player): [number, number, 0 | 1][] {
+  return P.done || !P.tries || P.target === null ? P.per : [...P.per, [P.target, P.tries, 0]];
 }
 
 // ======================================================================= Allgemein
@@ -408,7 +423,7 @@ export function summarize(g: Game): Record<string, Summary> {
   }
   if (g.type === 'c80') {
     const s = c80State(g), n = (g.cfg as C80Cfg).targets.length;
-    return Object.fromEntries(g.pids.map(p => { const P = s.players[p]; return [p, { n: P.idx, total: n, visits: P.visits, darts: P.darts, first: P.first, coD: P.coD } satisfies C80Summary]; }));
+    return Object.fromEntries(g.pids.map(p => { const P = s.players[p]; return [p, { n: P.idx, total: n, visits: P.visits, darts: P.darts, first: P.first, coD: P.coD, per: c80Per(P) } satisfies C80Summary]; }));
   }
   if (isCo(g)) {
     const s = coState(g);

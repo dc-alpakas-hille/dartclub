@@ -46,5 +46,5 @@ export function liveView() {
   return html`<div class="head"><h2>Live</h2></div>
     ${S.live.length ? html`<p class="mut small">${S.live.length} ${S.live.length === 1 ? 'Spiel läuft' : 'Spiele laufen'} gerade. Antippen für die Detailansicht, alles aktualisiert sich von selbst.</p>
       <div class="lgrid">${S.live.map(card)}</div>`
-      : html`<p class="card">Gerade läuft kein Spiel. Sobald irgendwo im Verein ein Turnier- oder Trainingsspiel gezählt wird, erscheint es hier. Spiele „nur zum Spaß“ werden nicht angezeigt.</p>`}`;
+      : html`<p class="card">Gerade läuft kein Spiel. Sobald im Verein ein Turnierspiel gezählt wird, erscheint es hier. Trainingsspiele werden nicht angezeigt.</p>`}`;
 }

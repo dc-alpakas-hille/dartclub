@@ -288,7 +288,8 @@ async function loadTeams() {
 async function loadLive() {
   const { data } = await sb.from('live_games').select('id,tournament_id,match_key,state,updated_at').order('started_at');
   const fresh = Date.now() - 3 * 3600e3;   // Spiele ohne Aufnahme seit 3 Stunden gelten als verlassen
-  S.live = (data ?? []).filter(r => Date.parse(r.updated_at) > fresh)
+  // Nur Turnierspiele sind live (ältere App-Stände haben noch Trainingsspiele gesendet)
+  S.live = (data ?? []).filter(r => r.tournament_id && Date.parse(r.updated_at) > fresh)
     .map(r => ({ id: r.id, tournamentId: r.tournament_id, matchKey: r.match_key, g: r.state as Game, updatedAt: r.updated_at }));
 }
 
@@ -296,8 +297,8 @@ async function loadLive() {
 let liveSig = '', liveId: string | null = null, liveTimer: ReturnType<typeof setTimeout> | null = null;
 /** Nach jeder Änderung am laufenden Spiel (kurz entprellt) den Stand senden; Spiel zu Ende → Live-Eintrag löschen */
 function liveTick() {
-  // Spaß-Spiele im Training bleiben privat, Turnierspiele (auch Doppel/Spaßturnier) sind immer live
-  const g = S.cur && (S.cur.stats !== false || S.cur.tournament) && S.who ? S.cur : null;
+  // Nur Turnierspiele (auch Doppel/Spaßturnier) sind live, Trainingsspiele bleiben privat
+  const g = S.cur && S.cur.tournament && S.who ? S.cur : null;
   const lv = g?.visits.at(-1);
   const sig = g ? `${g.id}|${g.visits.length}|${lv?.seq}|${lv?.score}|${lv?.playerId}|${g.buf?.join(',') ?? ''}` : '';
   if (sig === liveSig) return;
@@ -715,7 +716,7 @@ export async function loadViewer(token: string) {
   const r = await online<{ live: any[]; names: Record<string, string>; tournaments: Record<string, string> }>(sb.rpc('viewer_live', { p_token: token }));
   S.players = Object.entries(r.names).map(([id, name]) => ({ id, name, kind: 'mitglied', isAdmin: false, mustChange: false, archived: false, teams: [], captainOf: [] } as unknown as Player));
   S.tournaments = Object.entries(r.tournaments).map(([id, name]) => ({ id, name } as unknown as Tournament));
-  S.live = r.live.map(x => ({ id: x.id, tournamentId: x.tournament_id, matchKey: x.match_key, g: x.state as Game, updatedAt: x.updated_at }));
+  S.live = r.live.filter(x => x.tournament_id).map(x => ({ id: x.id, tournamentId: x.tournament_id, matchKey: x.match_key, g: x.state as Game, updatedAt: x.updated_at }));
   emit();
 }
 

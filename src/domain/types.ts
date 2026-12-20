@@ -64,6 +64,9 @@ export interface BobSummary { score: number; hits: number; darts: number; out: n
 export interface HsSummary { pts: number; darts: number; rounds: number; hi: number; n100: number; n140: number; n180: number }
 /** att Versuche, checks geschafft, cDarts Darts der geschafften Versuche, best höchster Check, coD Darts aufs Doppel */
 export interface CoSummary { att: number; checks: number; darts: number; cDarts: number; best: number; coD: number; top: number }
-/** n Zahlen gecheckt von total, visits/darts gebraucht, first = im ersten Versuch gecheckt */
-export interface C80Summary { n: number; total: number; visits: number; darts: number; first: number; coD: number }
+/**
+ * n Zahlen gecheckt von total, visits/darts gebraucht, first = im ersten Versuch gecheckt.
+ * per = Versuche je Zahl: [Zahl, Versuche, 1 = gecheckt / 0 = offen geblieben] (ab Dez. 2026, ältere Spiele ohne)
+ */
+export interface C80Summary { n: number; total: number; visits: number; darts: number; first: number; coD: number; per?: [number, number, 0 | 1][] }
 export type Summary = X01Summary | CriSummary | AtcSummary | BobSummary | HsSummary | CoSummary | C80Summary;
