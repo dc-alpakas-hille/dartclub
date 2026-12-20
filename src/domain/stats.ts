@@ -12,7 +12,7 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
   c121: { unit: 'Höchster Check bei 121', dec: 0, v: (s: CoSummary) => s.best || NaN },
   c170: { unit: 'Checkquote 170 in %', dec: 0, v: (s: CoSummary) => (s.att ? (s.checks / s.att) * 100 : NaN) },
-  c80: { unit: 'Aufnahmen pro Zahl bei Check80', dec: 2, v: (s: C80Summary) => (s.n ? s.visits / s.n : NaN) },
+  c80: { unit: 'Versuche pro Zahl bei Check80', dec: 2, v: (s: C80Summary) => (s.n ? s.visits / s.n : NaN) },
   hs: { unit: '3-Dart-Ø', dec: 1, v: (s: HsSummary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
 };
 
@@ -58,11 +58,11 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Partien', String(l.length)),
   ];
   if (type === 'c80') {
-    const n = sumOf(l, 'n'), vis = sumOf(l, 'visits'), first = sumOf(l, 'first'), dd = sumOf(l, 'coD');
+    const n = sumOf(l, 'n'), vis = sumOf(l, 'visits'), first = sumOf(l, 'first');
     return [
-      k('Ø Aufnahmen pro Zahl', n ? fmt(vis / n, 2) : '–'),
+      k('Ø Versuche pro Zahl', n ? fmt(vis / n, 2) : '–'),
       k('Im ersten Versuch', n ? fmt((first / n) * 100, 0) + ' %' : '–'),
-      k('Doppelquote', dd ? fmt((n / dd) * 100, 0) + ' %' : '–'),
+      k('Versuche gesamt', String(vis)),
       k('Zahlen gecheckt', String(n)),
       k('Partien', String(l.length)),
     ];
@@ -102,4 +102,17 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Bestwert', String(Math.max(...l.map(x => x.y)))),
     k('Doppelquote', fmt((sumOf(l, 'hits') / sumOf(l, 'darts')) * 100, 0) + ' %'),
   ];
+}
+
+/** Check80: Versuche je Zahl über alle Spiele (nur Spiele mit erfassten Versuchen je Zahl) */
+export interface C80Num { n: number; played: number; checked: number; tries: number; first: number }
+export function c80Numbers(l: Rec[]): C80Num[] {
+  const m = new Map<number, C80Num>();
+  for (const r of l) for (const [n, t, ok] of (r.s as C80Summary).per ?? []) {
+    const x = m.get(n) ?? { n, played: 0, checked: 0, tries: 0, first: 0 };
+    x.played++; x.tries += t;
+    if (ok) { x.checked++; if (t === 1) x.first++; }
+    m.set(n, x);
+  }
+  return [...m.values()].sort((a, b) => a.n - b.n);
 }

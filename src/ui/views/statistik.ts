@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
+import { METRIC, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
 import { x01Report } from './report';
@@ -140,6 +140,17 @@ export function reportPage(back: string, sub = '') {
     ${x01Report(g, nm, minutes)}`;
 }
 
+/** Check80: wie viele Versuche jede Zahl gebraucht hat */
+function c80Table(l: Rec[]) {
+  const rows = c80Numbers(l);
+  return html`<section class="card" style="margin-top:14px"><h3 class="h3">Versuche je Zahl</h3>
+    ${rows.length ? html`<table class="t"><thead><tr><th>Zahl</th><th class="r">Gecheckt</th><th class="r">Ø Versuche</th><th class="r">1. Versuch</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td><b>${r.n}</b></td><td class="r">${r.checked} von ${r.played}</td>
+        <td class="r" title=${`${r.tries} Versuche`}>${r.checked ? fmt(r.tries / r.checked, 1) : '–'}</td><td class="r">${r.checked ? fmt((r.first / r.checked) * 100, 0) + ' %' : '–'}</td></tr>`)}</tbody></table>
+      <p class="mut small">Ø Versuche = alle Versuche auf die Zahl geteilt durch die Checks, auch Versuche, bei denen die Zahl am Ende offen blieb. Ältere Spiele ohne Zähler je Zahl fehlen hier.</p>`
+      : html`<p class="mut small">Noch keine Spiele mit Versuchszähler im Zeitraum.</p>`}</section>`;
+}
+
 export function statistikView() {
   if (U.rep) return reportPage('Zurück zur Statistik');
   if (U.best && player(U.best)) return bestPage(U.best);
@@ -197,6 +208,7 @@ export function statistikView() {
     <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(k => html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
+    ${t === 'c80' ? c80Table(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
       <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${x.gameId && t === 'x01' ? html`<button class="lnk" title="Ausführliche Auswertung" @click=${() => openReport(x.gameId!)}>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button>` : html`${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}`}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga', auto: 'Autodarts' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>

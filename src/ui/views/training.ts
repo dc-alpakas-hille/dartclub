@@ -3,7 +3,7 @@ import { html, nothing, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
-  AT, CT, c80State, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
+  AT, CT, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
   DD_UNKNOWN, doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
@@ -28,7 +28,7 @@ const GD: Record<GameType, string> = {
   hs: '10, 20, 30 oder 50 Runden auf Punkte. Wer am Ende die meisten hat, gewinnt.',
   c121: 'Checkout ab 121 mit 9 Darts. Geschafft: nächstes Mal 122, sonst zurück. Double Out.',
   c170: 'Jeder Versuch von 170 mit 9 Darts. Gezählt wird, wie oft du checkst. Double Out.',
-  c80: 'Zufallszahlen von 2 bis 80 mit einer Aufnahme checken. Wer zuerst alle schafft, gewinnt.',
+  c80: 'Zufallszahlen von 2 bis 80 mit einer Aufnahme checken. Nur „Check“ oder „Kein Check“ tippen, die Versuche je Zahl werden gezählt.',
 };
 
 // ------------------------------------------------------------------ Einstellungen je Gerät
@@ -69,7 +69,7 @@ function push(g: Game, v: Visit) {
   } else if (g.type === 'c80') {
     const P = c80State(g).players[v.playerId], one = g.pids.length > 1 ? pname(v.playerId) + ': ' : '';
     if (v.finish) toast(`${one}${v.target} gecheckt!${P.target ? ' Nächste Zahl: ' + P.target : ' Alle Zahlen geschafft!'}`);
-    else toast(`${one}${v.target} bleibt stehen${v.bust ? ' (überworfen)' : ''}`);
+    else toast(`${one}${v.target} bleibt stehen · nächster Versuch: ${P.tries + 1}`);
   }
   afterVisit(g);
   if (S.cur === g && x01BullDue(g)) void bullOff(g);
@@ -215,7 +215,7 @@ function setupView() {
     c121: html`<div><label>Versuche</label>${seg('attempts', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>
       <div><label>Safehouse</label>${seg('safe', [[true, 'Ja'], [false, 'Nein']])}<p class="mut small">Mit Safehouse wird ein Check mit höchstens 3 Darts zur neuen Basis, auf die du bei einem Fehlversuch zurückfällst.</p></div>`,
     c170: html`<div><label>Versuche</label>${seg('attempts', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>`,
-    c80: html`<div><label>Zahlen</label>${seg('rounds', [[10, '10'], [20, '20']])}<p class="mut small">Für alle Spieler dieselben Zufallszahlen. Pro Aufnahme ein Versuch, Double Out. Die Zahl bleibt stehen, bis sie gecheckt ist.</p></div>`,
+    c80: html`<div><label>Zahlen</label>${seg('rounds', [[10, '10'], [20, '20']])}<p class="mut small">Für alle Spieler dieselben Zufallszahlen. Pro Aufnahme ein Versuch, Double Out. Die Zahl bleibt stehen, bis sie gecheckt ist. Eingegeben wird nur „Check“ (mit wie vielen Darts) oder „Kein Check“, die Versuche je Zahl landen in der Statistik.</p></div>`,
     hs: html`<div><label>Runden</label>${seg('rounds', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>`,
   };
   const toggle = async (pid: string) => {
@@ -228,7 +228,7 @@ function setupView() {
   return html`<div class="head"><h2>Training</h2><span class="mut small">${mine ? 'Angemeldet als ' + mine.name : 'Vereinsgerät'}</span></div>
     <div class="games">${(Object.keys(GN) as GameType[]).map(k => html`<button class="gc card ${t.gt === k ? 'on' : ''}" @click=${() => { t.gt = k; rerender(); }}><h3>${GN[k]}</h3><p>${GD[k]}</p></button>`)}</div>
     <div class="card" style="margin-top:12px"><div class="opt">${opts[t.gt as GameType]}
-      ${t.gt !== 'cri' ? html`<div><label>Eingabe</label><div class="seg sel">
+      ${t.gt !== 'cri' && t.gt !== 'c80' ? html`<div><label>Eingabe</label><div class="seg sel">
         <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt${t.gt === 'x01' ? ' (z. B. 60)' : ''}</button>
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln${t.gt === 'x01' ? ' (z. B. T20)' : ''}</button></div>
         <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
@@ -253,7 +253,7 @@ const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
   const s: any = sum[p];
   if (g.type === 'x01') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · ${s.darts} Darts`;
   if (g.type === 'cri') return `MPR ${fmt(s.rounds ? s.marks / s.rounds : NaN, 2)} · Runde ${s.rounds}`;
-  if (g.type === 'c80') return `${s.n} von ${s.total} · ${s.visits} Aufnahmen`;
+  if (g.type === 'c80') return `${s.n} von ${s.total} · ${s.visits} Versuche`;
   if (isCo(g)) return `${s.checks} von ${s.att} gecheckt${s.checks ? ' · Ø ' + fmt(s.cDarts / s.checks, 1) + ' Darts' : ''}`;
   if (g.type === 'hs') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · Runde ${s.rounds}/${(g.cfg as HsCfg).rounds}`;
   return `${s.hits} Treffer · ${s.darts} Darts`;
@@ -336,6 +336,18 @@ function x01Input(g: Game) {
     <p class="mut small">Tastatur geht auch: Zahl tippen, Enter. Leeres OK zählt als 0 Punkte. Mit „Rest“ gibst du statt der Punkte ein, was danach noch übrig ist.</p></div>`;
 }
 
+/** Check80: keine Punkte, nur „Check“ (mit 1–3 Darts) oder „Kein Check“ */
+function c80Input(g: Game) {
+  const s = c80State(g), pid = g.pids[s.turn], P = s.players[pid], target = P.target!;
+  const min = checkoutRoute(target)?.length ?? 3;
+  const go = (d: 0 | 1 | 2 | 3) => push(g, c80Visit(g, d));
+  U.keyHandler = (v: string) => { if (v === '0') go(0); else if ('123'.includes(v) && Number(v) >= min) go(Number(v) as 1 | 2 | 3); };
+  return html`<div class="card inp"><div class="mut small">${pname(pid)} wirft auf <b>${target}</b> · ${P.tries + 1}. Versuch bei dieser Zahl</div>
+    <div class="c80btn">${([1, 2, 3] as const).map(d => html`<button class="checkbtn" ?disabled=${d < min} @click=${() => go(d)}>✓ Check<br><small>mit ${d} ${d === 1 ? 'Dart' : 'Darts'}</small></button>`)}</div>
+    <button class="miss wide c80miss" @click=${() => go(0)}>✗ Kein Check</button>
+    <p class="mut small">Tastatur: 1–3 = Check mit so vielen Darts, 0 = kein Check.</p></div>`;
+}
+
 /** Die letzten Aufnahmen eines Spielers im laufenden Leg, neueste zuerst (überworfen = durchgestrichen) */
 function lastScores(g: Game, pid: string, leg?: number, n = 5) {
   const vs = g.visits.filter(v => v.playerId === pid && (leg === undefined || v.leg === leg)).slice(-n).reverse();
@@ -351,7 +363,7 @@ function gameView(g: Game) {
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
   const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
     <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${g.type === 'hs' ? ` · ${(g.cfg as HsCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
-    ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
+    ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' && g.type !== 'c80' ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
       ${g.visits.length === 0 && g.pids.length > 1 ? html`<button title="Wer anfängt, solange noch nicht geworfen wurde" @click=${() => swapStarter(g)}>⇄ Anwurf tauschen</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div>`}</div>`;
   let sb: TemplateResult, inp: TemplateResult;
@@ -381,15 +393,15 @@ function gameView(g: Game) {
     })}</div>`;
     inp = RO ? (nothing as any) : x01Input(g);
   } else if (g.type === 'c80') {
-    const s = c80State(g), N = (g.cfg as C80Cfg).targets.length, buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
+    const s = c80State(g), N = (g.cfg as C80Cfg).targets.length;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
-      const x = s.players[p], isCur = i === s.turn && !s.over, rest = isCur && live ? live.rest : x.target;
-      const r0 = rest ? checkoutRoute(rest) : null, ro = r0 && r0.length <= (isCur ? 3 - buf.length : 3) ? r0 : null;
+      const x = s.players[p], isCur = i === s.turn && !s.over, rest = x.target, ro = rest ? checkoutRoute(rest) : null;
       return html`<div class="pc ${isCur ? 'cur' : ''} ${x.done ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.idx}/${N} gecheckt</span></div>
         <div class="big">${x.done ? '✓' : rest}</div><div class="co">${x.done ? 'alle geschafft' : ro ? ro.join(' · ') : ''}</div>
-        <div class="st">${x.done ? '' : `Zahl ${x.idx + 1} von ${N}${x.tries ? ` · ${x.tries + 1}. Versuch` : ''} · `}${x.visits} Aufnahmen</div></div>`;
+        ${x.done ? nothing : html`<div class="cnt"><span><small>Versuch bei ${rest}</small><b>${x.tries + 1}</b></span><span><small>Zahl</small><b>${x.idx + 1}/${N}</b></span><span><small>Versuche gesamt</small><b>${x.visits}</b></span></div>`}
+        ${x.per.length ? html`<div class="last">${[...x.per].reverse().slice(0, 6).map(([n, t], k) => html`<span class=${k ? '' : 'new'} title=${`${n} nach ${t} ${t === 1 ? 'Versuch' : 'Versuchen'} gecheckt`}>${n} ✓ ${t}×</span>`)}</div>` : nothing}</div>`;
     })}</div>`;
-    inp = RO ? (nothing as any) : x01Input(g);
+    inp = RO ? (nothing as any) : c80Input(g);
   } else if (g.type === 'hs') {
     const s = hsState(g), lead = Math.max(...g.pids.map(p => s.players[p].pts));
     sb = html`<div class="sb">${g.pids.map((p, i) => {
@@ -461,7 +473,7 @@ async function abort(g: Game) {
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
   const sum = summarize(g);
-  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Aufnahmen', 'Ø Aufn./Zahl', 'Im 1. Versuch'] };
+  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Versuche', 'Ø Versuche/Zahl', 'Im 1. Versuch'] };
   const cells = (s: any, pid: string) => {
     if (g.type === 'x01') {
       const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish && v.dartsThrown > 0).map(v => v.restBefore ?? v.score);
@@ -482,6 +494,7 @@ function resultView() {
     <div class="card" style="overflow-x:auto"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
     <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p], p).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
+    ${g.type === 'c80' ? html`<div class="card" style="margin-top:12px"><h3 class="h3">Versuche je Zahl</h3>${g.pids.map(p => html`<p>${g.pids.length > 1 ? html`<b>${pname(p)}:</b> ` : nothing}${((sum[p] as any).per ?? []).map(([n, t, ok]: [number, number, number]) => `${n} ${ok ? '✓' : '(offen)'} ${t}×`).join(' · ') || '–'}</p>`)}</div>` : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; if (location.hash.slice(1) === 'turniere') rerender(); else location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>

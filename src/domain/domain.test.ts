@@ -198,6 +198,25 @@ describe('Check80', () => {
     expect(summarize(g).a).toMatchObject({ n: 2, total: 2, visits: 2, first: 2 });
   });
 });
+import { c80Visit } from './engine';
+import { c80Numbers } from './stats';
+describe('Check80 ohne Punkteeingabe', () => {
+  it('zählt Versuche je Zahl', () => {
+    const g: Game = { id: 'h', type: 'c80', cfg: { rounds: 2, targets: [40, 61] }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(c80Visit(g, 0)); g.visits.push(c80Visit(g, 0));
+    expect(c80State(g).players.a.tries).toBe(2);
+    g.visits.push(c80Visit(g, 1));                               // 40 im 3. Versuch
+    expect(c80State(g).players.a.target).toBe(61);
+    g.visits.push(c80Visit(g, 0));                               // 61 einmal versucht, dann abgebrochen
+    const s = summarize(g).a as any;
+    expect(s).toMatchObject({ n: 1, visits: 4, first: 0, coD: 0, per: [[40, 3, 1], [61, 1, 0]] });
+    g.visits.push(c80Visit(g, 2));
+    expect(c80State(g).over).toBe(true);
+    expect((summarize(g).a as any).per).toEqual([[40, 3, 1], [61, 2, 1]]);
+    const nums = c80Numbers([{ date: '', type: 'c80', source: 'train', s: summarize(g).a, y: 0 }]);
+    expect(nums[0]).toEqual({ n: 40, played: 1, checked: 1, tries: 3, first: 0 });
+  });
+});
 describe('X01 Leg-Average', () => {
   it('rechnet je Leg', () => {
     const g: Game = { id: 'f', type: 'x01', cfg: { start: 101, legs: 2, dout: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
