@@ -352,7 +352,7 @@ function c80Input(g: Game) {
 function lastScores(g: Game, pid: string, leg?: number, n = 5) {
   const vs = g.visits.filter(v => v.playerId === pid && (leg === undefined || v.leg === leg)).slice(-n).reverse();
   if (!vs.length) return html`<div class="last"><span class="mut">noch keine Aufnahme</span></div>`;
-  return html`<div class="last">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.finish && !v.dartsThrown ? 'Bull' : v.score}</span>`)}</div>`;
+  return html`<div class="last ${n > 5 ? 'l10' : ''}">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.finish && !v.dartsThrown ? 'Bull' : v.score}</span>`)}</div>`;
 }
 
 function gameView(g: Game) {
@@ -412,7 +412,7 @@ function gameView(g: Game) {
       const x = s.players[p];
       return html`<div class="pc ${i === s.turn ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.pts === lead && x.pts > 0 ? '▲ vorn' : ''}</span></div>
         <div class="big">${x.pts}</div><div class="co">${x.rounds}/${(g.cfg as HsCfg).rounds} Runden</div>
-        ${lastScores(g, p)}
+        ${lastScores(g, p, undefined, 10)}
         <div class="st">${pStats(g, sum, p)}</div></div>`;
     })}</div>`;
     inp = RO ? (nothing as any) : hsInput(g);
@@ -477,7 +477,7 @@ async function abort(g: Game) {
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
   const sum = summarize(g);
-  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Versuche', 'Ø Versuche/Zahl', 'Im 1. Versuch'] };
+  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '60+', '80+', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Versuche', 'Ø Versuche/Zahl', 'Im 1. Versuch'] };
   const cells = (s: any, pid: string) => {
     if (g.type === 'x01') {
       const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish && v.dartsThrown > 0).map(v => v.restBefore ?? v.score);
@@ -491,7 +491,7 @@ function resultView() {
     if (g.type === 'c121') return [s.best ? String(s.best) : '–', `${s.checks} / ${s.att}`, s.checks ? fmt(s.cDarts / s.checks, 1) : '–', String(s.top)];
     if (g.type === 'c170') return [`${s.checks} / ${s.att}`, s.att ? fmt((s.checks / s.att) * 100, 0) + ' %' : '–', s.checks ? fmt(s.cDarts / s.checks, 1) : '–'];
     if (g.type === 'c80') return [`${s.n} / ${s.total}`, String(s.visits), s.n ? fmt(s.visits / s.n, 2) : '–', s.n ? fmt((s.first / s.n) * 100, 0) + ' %' : '–'];
-    if (g.type === 'hs') return [String(s.pts), fmt(s.darts ? (s.pts / s.darts) * 3 : NaN), String(s.hi), `${s.n100} / ${s.n140} / ${s.n180}`];
+    if (g.type === 'hs') return [String(s.pts), fmt(s.darts ? (s.pts / s.darts) * 3 : NaN), String(s.hi), String(s.n60 ?? 0), String(s.n80 ?? 0), `${s.n100} / ${s.n140} / ${s.n180}`];
     return [String(s.score), String(s.hits), fmt((s.hits / s.darts) * 100, 0) + ' %'];
   };
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : 'in der Statistik gespeichert'}</span></div>

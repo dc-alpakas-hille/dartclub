@@ -61,7 +61,8 @@ export interface CriSummary { marks: number; rounds: number; pts: number }
 export interface AtcSummary { hits: number; darts: number; fin: number }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
-export interface HsSummary { pts: number; darts: number; rounds: number; hi: number; n100: number; n140: number; n180: number }
+/** n60 = 60–79, n80 = 80–99 Punkte (fehlen bei älteren Spielen → zählen als 0) */
+export interface HsSummary { pts: number; darts: number; rounds: number; hi: number; n60?: number; n80?: number; n100: number; n140: number; n180: number }
 /** att Versuche, checks geschafft, cDarts Darts der geschafften Versuche, best höchster Check, coD Darts aufs Doppel */
 export interface CoSummary { att: number; checks: number; darts: number; cDarts: number; best: number; coD: number; top: number }
 /**

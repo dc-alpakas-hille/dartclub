@@ -158,6 +158,8 @@ describe('Highscore', () => {
     const s = hsState(g);
     expect(s.over).toBe(true); expect(s.winner).toBe('a'); expect(s.players.a.pts).toBe(240);
     expect(summarize(g).a).toMatchObject({ pts: 240, darts: 6, n180: 1, hi: 180 });
+    expect(summarize(g).a).toMatchObject({ n60: 1, n80: 0 });
+    expect(summarize(g).b).toMatchObject({ n60: 0, n80: 0, n100: 1 });
     expect(() => hsVisit(g, 179)).toThrow();
   });
 });

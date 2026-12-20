@@ -437,7 +437,7 @@ export function summarize(g: Game): Record<string, Summary> {
     return Object.fromEntries(g.pids.map(p => {
       const vs = g.visits.filter(v => v.playerId === p), P = s.players[p];
       const n = (min: number, max: number) => vs.filter(v => v.score >= min && v.score < max).length;
-      return [p, { pts: P.pts, darts: P.darts, rounds: P.rounds, hi: P.hi, n100: n(100, 140), n140: n(140, 180), n180: n(180, 181) } satisfies HsSummary];
+      return [p, { pts: P.pts, darts: P.darts, rounds: P.rounds, hi: P.hi, n60: n(60, 80), n80: n(80, 100), n100: n(100, 140), n140: n(140, 180), n180: n(180, 181) } satisfies HsSummary];
     }));
   }
   const s = hitState(g);
