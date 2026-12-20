@@ -85,6 +85,7 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
       k('3-Dart-Ø', fmt(avg3(l))),
       k('Beste Partie', best.length ? best.join(' · ') : '–'),
       k('Höchste Aufnahme', String(Math.max(...l.map(x => (x.s as HsSummary).hi || 0)))),
+      k('60+ / 80+', `${sumOf(l, 'n60')} / ${sumOf(l, 'n80')}`),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
       k('Partien', String(l.length)),
     ];
