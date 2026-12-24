@@ -54,7 +54,8 @@ export interface Game {
 
 export interface X01Summary {
   pts: number; darts: number; f9p: number; f9d: number;
-  n100: number; n140: number; n180: number;
+  /** n60 = 60–79, n80 = 80–99 Punkte; fehlen, wenn die Quelle keine einzelnen Aufnahmen liefert */
+  n60?: number; n80?: number; n100: number; n140: number; n180: number;
   coH: number; coD: number; hi: number; best: number; legsW: number; legsP: number;
 }
 export interface CriSummary { marks: number; rounds: number; pts: number }

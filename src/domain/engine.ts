@@ -150,7 +150,7 @@ export function x01VisitFromDarts(g: Game, darts: Dart[]): Visit | null {
 
 function x01Summary(g: Game): Record<string, X01Summary> {
   const out: Record<string, X01Summary> = {};
-  g.pids.forEach(p => (out[p] = { pts: 0, darts: 0, f9p: 0, f9d: 0, n100: 0, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 0 }));
+  g.pids.forEach(p => (out[p] = { pts: 0, darts: 0, f9p: 0, f9d: 0, n60: 0, n80: 0, n100: 0, n140: 0, n180: 0, coH: 0, coD: 0, hi: 0, best: 0, legsW: 0, legsP: 0 }));
   const legVisits = new Map<string, number>(), legDarts = new Map<string, number>(), legsSeen = new Set<string>();
   const ddUnknown = new Set(g.visits.filter(v => v.doubleDarts < 0).map(v => v.playerId));
   for (const v of g.visits) {
@@ -160,6 +160,7 @@ function x01Summary(g: Game): Record<string, X01Summary> {
     s.pts += v.score; s.darts += v.dartsThrown; s.coD += Math.max(0, v.doubleDarts);
     if (n < 3) { s.f9p += v.score; s.f9d += v.dartsThrown; }
     if (v.score === 180) s.n180++; else if (v.score >= 140) s.n140++; else if (v.score >= 100) s.n100++;
+    else if (v.score >= 80) s.n80!++; else if (v.score >= 60) s.n60!++;
     legVisits.set(k, n + 1);
     legDarts.set(k, (legDarts.get(k) ?? 0) + v.dartsThrown);
     if (v.finish && v.dartsThrown === 0) { s.legsW++; continue; }   // Leg durch Ausbullen gewonnen

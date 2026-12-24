@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { kpis, markedLeg, type Rec } from './stats';
+import { bands, sumBands } from '../../supabase/functions/_shared/bands';
+import { gamesIn, highPerGame, kpis, markedLeg, type Rec } from './stats';
 
 const fmt = (n: number, d = 1) => n.toFixed(d);
 const best = (type: 'hs' | 'cri', l: Rec[]) => kpis(type, l, fmt).find(k => k.label === 'Beste Partie')!;
@@ -46,5 +47,36 @@ describe('Highscore: Höchste Aufnahme führt zum Spiel', () => {
     const a = hs('a', '2026-12-01', 10, 600), b = hs('b', '2026-12-02', 10, 500);
     (a.s as any).hi = 180;
     expect(kpis('hs', [a, b], fmt).find(k => k.label === 'Höchste Aufnahme')).toMatchObject({ value: '180', open: [{ rec: { gameId: 'a' } }] });
+  });
+});
+describe('Hohe Aufnahmen pro Spiel', () => {
+  const x = (n: [number, number, number, number?, number?], games?: number): Rec => ({ date: '2026-12-01', type: 'x01', source: games ? 'liga' : 'train', y: 50, games,
+    s: { pts: 501, darts: 30, f9p: 150, f9d: 9, n180: n[0], n140: n[1], n100: n[2], n80: n[3], n60: n[4], coH: 1, coD: 1, hi: 0, best: 0, legsW: 1, legsP: 1 } });
+  it('Schnitt über alle Spiele, auch über die ohne hohe Aufnahme', () => {
+    expect(highPerGame('x01', [x([1, 1, 3, 2, 4]), x([0, 1, 1, 0, 2]), x([0, 0, 0, 0, 0]), x([0, 0, 2, 1, 0])]).map(r => [r.label, r.total, r.avg]))
+      .toEqual([['180', 1, 0.25], ['140+', 2, 0.5], ['100+', 6, 1.5], ['80+', 3, 0.75], ['60+', 6, 1.5]]);
+  });
+  it('Liga: ein Spieltag mit zwei Einzeln zählt als zwei Spiele', () => {
+    const l = [x([0, 2, 4, 6, 8], 2), x([0, 1, 2, 0, 1])];
+    expect(gamesIn(l)).toBe(3);
+    expect(highPerGame('x01', l).map(r => r.avg)).toEqual([0, 1, 2, 2, 3]);
+  });
+  it('Spiele ohne einzelne Aufnahmen zählen bei 80+ und 60+ nicht mit', () => {
+    expect(highPerGame('x01', [x([0, 0, 2, 3, 5]), x([0, 0, 4])]).map(r => [r.games, r.avg])).toEqual([[2, 0], [2, 0], [2, 3], [1, 3], [1, 5]]);
+    expect(highPerGame('x01', [x([0, 0, 4])])[3]).toMatchObject({ games: 0, avg: NaN });
+  });
+  it('andere Spielarten und leere Liste: nichts', () => {
+    expect(highPerGame('cri', [cri('a', '2026-12-01', 2)])).toEqual([]);
+    expect(highPerGame('x01', [])).toEqual([]);
+  });
+});
+describe('60+ und 80+ aus den Aufnahmen von 3K und Autodarts', () => {
+  it('Grenzen, überworfene zählen nicht, ohne Aufnahmen leer', () => {
+    expect(bands([[{ p: 59 }, { p: 60 }, { p: 79 }], [{ p: 80 }, { p: 99 }, { p: 100 }, { p: 85, b: 1 }]])).toEqual({ n60: 2, n80: 2 });
+    expect(bands([[], []])).toEqual({});
+  });
+  it('Spieltag: Summe nur, wenn alle Spiele Aufnahmen haben', () => {
+    expect(sumBands([{ n60: 1, n80: 2 }, { n60: 3, n80: 0 }])).toEqual({ n60: 4, n80: 2 });
+    expect(sumBands([{ n60: 1, n80: 2 }, {}])).toEqual({});
   });
 });

@@ -3,7 +3,7 @@ import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameTyp
 
 /** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
 export type Source = 'train' | 'tour' | 'liga' | 'auto';
-export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string; /** Eintrag aus Autodarts oder Liga (3K) */ extId?: string }
+export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string; /** Eintrag aus Autodarts oder Liga (3K) */ extId?: string; /** Zahl der Spiele im Eintrag: Liga fasst die Einzel eines Spieltags zusammen (sonst 1) */ games?: number }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
@@ -117,6 +117,19 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Bestwert', String(Math.max(...l.map(x => x.y)))),
     k('Doppelquote', fmt((sumOf(l, 'hits') / sumOf(l, 'darts')) * 100, 0) + ' %'),
   ];
+}
+
+/** Geworfene hohe Aufnahmen (X01, Highscore): gesamt und im Schnitt pro Spiel; die Stufen überschneiden sich nicht */
+export interface HighRow { label: string; range: string; /** Spiele, bei denen diese Stufe erfasst ist */ games: number; total: number; avg: number }
+export const gamesIn = (l: Rec[]) => l.reduce((a, r) => a + (r.games || 1), 0);
+const HIGH = [['180', '', 'n180'], ['140+', '140–179', 'n140'], ['100+', '100–139', 'n100'], ['80+', '80–99', 'n80'], ['60+', '60–79', 'n60']] as const;
+export function highPerGame(type: GameType, l: Rec[]): HighRow[] {
+  if ((type !== 'x01' && type !== 'hs') || !l.length) return [];
+  return HIGH.map(([label, range, k]) => {
+    // Einträge ohne einzelne Aufnahmen kennen 80+ und 60+ nicht: weglassen statt als 0 zu zählen
+    const known = l.filter(r => (r.s as X01Summary | HsSummary)[k] !== undefined), games = gamesIn(known), total = sumOf(known, k);
+    return { label, range, games, total, avg: games ? total / games : NaN };
+  });
 }
 
 /** Check80: Versuche je Zahl über alle Spiele (nur Spiele mit erfassten Versuchen je Zahl) */

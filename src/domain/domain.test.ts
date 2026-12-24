@@ -33,7 +33,12 @@ describe('X01 mit Summeneingabe', () => {
     g.visits.push(x01VisitFromTotal(g, 121, 3, 1));
     expect(winnerOf(g)).toBe('a');
     const s = summarize(g).a as X01Summary;
-    expect(s).toMatchObject({ pts: 301, darts: 9, n180: 1, coH: 1, coD: 1, hi: 121, best: 9, legsW: 1, legsP: 1 });
+    expect(s).toMatchObject({ pts: 301, darts: 9, n60: 0, n80: 0, n180: 1, coH: 1, coD: 1, hi: 121, best: 9, legsW: 1, legsP: 1 });
+  });
+  it('zählt 60+ und 80+ getrennt von 100+', () => {
+    const g = x01();
+    for (const n of [59, 60, 79, 80]) g.visits.push(x01VisitFromTotal(g, n));
+    expect(summarize(g).a).toMatchObject({ n60: 2, n80: 1, n100: 0 });
   });
   it('unbekannte Doppel-Darts (-1) zählen nicht in die Checkout-Quote, Rest bleibt richtig', () => {
     const g = x01();
