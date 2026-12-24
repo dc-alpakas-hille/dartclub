@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, markedLeg, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
+import { METRIC, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
@@ -26,7 +26,7 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
-    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id });
+    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id, games: l.games });
   }
   return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -162,6 +162,16 @@ export function reportPage(back: string, sub = '') {
     ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : nothing}${visitTable(g, nm)}`}`;
 }
 
+/** 180er, 140+, 100+ … im Schnitt pro Spiel */
+function highTable(t: GameType, l: Rec[]) {
+  const rows = highPerGame(t, l), n = gamesIn(l);
+  if (!rows.length) return nothing;
+  return html`<section class="card" style="margin-top:14px"><h3 class="h3">Hohe Aufnahmen pro Spiel</h3>
+    <table class="t"><thead><tr><th>Aufnahme</th><th class="r">Ø pro Spiel</th><th class="r">Gesamt</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td><b>${r.label}</b>${r.range ? html` <span class="mut small">${r.range}</span>` : nothing}</td><td class="r"><b>${fmt(r.avg, 2)}</b></td><td class="r">${r.total}</td></tr>`)}</tbody></table>
+    <p class="mut small">Aus ${n} ${n === 1 ? 'Spiel' : 'Spielen'} im Zeitraum. Ein Spiel ist die ganze Partie${t === 'x01' ? ' mit allen Legs' : ''}.</p></section>`;
+}
+
 /** Check80: wie viele Versuche jede Zahl gebraucht hat */
 function c80Table(l: Rec[]) {
   const rows = c80Numbers(l);
@@ -231,6 +241,7 @@ export function statistikView() {
     <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
+    ${highTable(t, l)}
     ${t === 'c80' ? c80Table(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       ${l.length ? html`<p class="mut small">Spiel antippen für die ausführliche Statistik.</p>` : nothing}

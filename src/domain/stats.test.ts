@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kpis, markedLeg, type Rec } from './stats';
+import { gamesIn, highPerGame, kpis, markedLeg, type Rec } from './stats';
 
 const fmt = (n: number, d = 1) => n.toFixed(d);
 const best = (type: 'hs' | 'cri', l: Rec[]) => kpis(type, l, fmt).find(k => k.label === 'Beste Partie')!;
@@ -46,5 +46,27 @@ describe('Highscore: Höchste Aufnahme führt zum Spiel', () => {
     const a = hs('a', '2026-12-01', 10, 600), b = hs('b', '2026-12-02', 10, 500);
     (a.s as any).hi = 180;
     expect(kpis('hs', [a, b], fmt).find(k => k.label === 'Höchste Aufnahme')).toMatchObject({ value: '180', open: [{ rec: { gameId: 'a' } }] });
+  });
+});
+describe('Hohe Aufnahmen pro Spiel', () => {
+  const x = (n100: number, n140: number, n180: number, games?: number): Rec => ({ date: '2026-12-01', type: 'x01', source: games ? 'liga' : 'train', y: 50, games,
+    s: { pts: 501, darts: 30, f9p: 150, f9d: 9, n100, n140, n180, coH: 1, coD: 1, hi: 0, best: 0, legsW: 1, legsP: 1 } });
+  it('X01: Schnitt über alle Spiele, auch über die ohne hohe Aufnahme', () => {
+    expect(highPerGame('x01', [x(3, 1, 1), x(1, 1, 0), x(0, 0, 0), x(2, 0, 0)]).map(r => [r.label, r.total, r.avg]))
+      .toEqual([['180', 1, 0.25], ['140+', 2, 0.5], ['100+', 6, 1.5]]);
+  });
+  it('Liga: ein Spieltag mit zwei Einzeln zählt als zwei Spiele', () => {
+    const l = [x(4, 2, 0, 2), x(2, 1, 0)];
+    expect(gamesIn(l)).toBe(3);
+    expect(highPerGame('x01', l).map(r => r.avg)).toEqual([0, 1, 2]);
+  });
+  it('Highscore: zusätzlich 80+ und 60+, ältere Spiele ohne diese Werte zählen 0', () => {
+    const a = hs('a', '2026-12-01', 10, 600), b = hs('b', '2026-12-02', 10, 500);
+    Object.assign(a.s, { n60: 4, n80: 1 });
+    expect(highPerGame('hs', [a, b]).map(r => [r.label, r.avg])).toEqual([['180', 0], ['140+', 0], ['100+', 0], ['80+', 0.5], ['60+', 2]]);
+  });
+  it('andere Spielarten und leere Liste: nichts', () => {
+    expect(highPerGame('cri', [cri('a', '2026-12-01', 2)])).toEqual([]);
+    expect(highPerGame('x01', [])).toEqual([]);
   });
 });

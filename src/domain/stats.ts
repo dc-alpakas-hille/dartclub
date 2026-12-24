@@ -3,7 +3,7 @@ import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameTyp
 
 /** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
 export type Source = 'train' | 'tour' | 'liga' | 'auto';
-export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string; /** Eintrag aus Autodarts oder Liga (3K) */ extId?: string }
+export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string; /** Eintrag aus Autodarts oder Liga (3K) */ extId?: string; /** Zahl der Spiele im Eintrag: Liga fasst die Einzel eines Spieltags zusammen (sonst 1) */ games?: number }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
@@ -117,6 +117,18 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     k('Bestwert', String(Math.max(...l.map(x => x.y)))),
     k('Doppelquote', fmt((sumOf(l, 'hits') / sumOf(l, 'darts')) * 100, 0) + ' %'),
   ];
+}
+
+/** Geworfene hohe Aufnahmen (X01, Highscore): gesamt und im Schnitt pro Spiel; die Stufen überschneiden sich nicht */
+export interface HighRow { label: string; range: string; total: number; avg: number }
+export const gamesIn = (l: Rec[]) => l.reduce((a, r) => a + (r.games || 1), 0);
+export function highPerGame(type: GameType, l: Rec[]): HighRow[] {
+  if ((type !== 'x01' && type !== 'hs') || !l.length) return [];
+  const n = gamesIn(l);
+  const steps: [string, string, string][] = [['180', '', 'n180'], ['140+', '140–179', 'n140'], ['100+', '100–139', 'n100'],
+    // X01-Zusammenfassungen kennen 60+ und 80+ nicht
+    ...(type === 'hs' ? [['80+', '80–99', 'n80'], ['60+', '60–79', 'n60']] as [string, string, string][] : [])];
+  return steps.map(([label, range, k]) => { const total = sumOf(l, k); return { label, range, total, avg: total / n }; });
 }
 
 /** Check80: Versuche je Zahl über alle Spiele (nur Spiele mit erfassten Versuchen je Zahl) */

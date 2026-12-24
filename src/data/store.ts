@@ -28,7 +28,7 @@ export interface GameRow { id: string; type: GameType; date: string; source: 'tr
 export interface AdGame { id: string; playerId: string; date: string; baseScore: number | null; opponent: string | null; kind: string | null; won: boolean | null; legs: string | null; summary: AdSide; opp: AdSide | null }
 /** Werte einer Seite in einem Autodarts-Spiel; Leg-Liste nur, wenn Autodarts sie liefert */
 export type AdSide = X01Summary & { legs?: LigaSide['legs'] };
-export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null }
+export interface LigaRow { id: string; playerId: string; teamId: string | null; date: string; summary: Summary; label?: string | null; /** Einzel an diesem Spieltag */ games: number }
 /** Eine Aufnahme aus 3K/Autodarts: Punkte, Darts, überworfen, Felder der einzelnen Darts (z. B. T20, D16, 25, Bull, –) */
 export interface ExtVisit { p: number; n: number; b?: 1; t?: string[] }
 /** Aufnahmen je Leg eines Spiels: s = eigene Seite, o = Gegner (leeres Objekt: Quelle liefert keine) */
@@ -255,7 +255,7 @@ async function loadGames() {
   const known = new Set(fresh.map(g => g.id));
   S.games = [...fresh, ...S.games.filter(g => !known.has(g.id) && outbox.some(o => o.kind === 'rpc' && (o.args.p as any)?.id === g.id))];
   const liga = await all<any>((a, b) => sb.from('liga_stats').select('*').range(a, b));
-  S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label }));
+  S.liga = liga.map(l => ({ id: l.id, playerId: l.player_id, teamId: l.team_id, date: l.played_on, summary: l.summary, label: l.label, games: l.games ?? 1 }));
   // einzelne Spiele: Tabelle kommt mit dem Update; solange sie fehlt, bleibt die Liste leer
   try {
     const lg = await all<any>((a, b) => sb.from('liga_games').select('id,event_id,match_id,team_id,played_on,kind,players,names,opponent,label,summary,opp').order('played_on').range(a, b));
