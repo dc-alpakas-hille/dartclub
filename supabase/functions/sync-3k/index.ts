@@ -3,6 +3,7 @@
 // Admins jederzeit). Arbeitet in Etappen: was in einem Lauf nicht fertig wird, folgt im nächsten.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { adminClient, cors, json, publishableKey } from '../_shared/util.ts';
+import { bands, sumBands, type Bands } from '../_shared/bands.ts';
 
 const MIN_INTERVAL_MS = 6 * 3600e3;
 const BUDGET_MS = 95_000;
@@ -70,7 +71,7 @@ function legRows(rows: Any[]) {
   return rows.filter(r => r.type === 'LEG').map((r, i) => ({ r, i }))
     .sort((a, b) => (setNo(a.r) - setNo(b.r)) || (legNo(a.r) - legNo(b.r)) || a.i - b.i).map(x => x.r);
 }
-const sideStats = (rows: Any[]) => ({ ...x01FromStats(rows), legs: legsFromStats(rows) });
+const sideStats = (rows: Any[]) => ({ ...x01FromStats(rows), ...bands(visitsFromStats(rows)), legs: legsFromStats(rows) });
 
 /** Feld eines Darts aus 3K (dartN + multiplicatorN); null, wenn 3K die einzelnen Darts nicht kennt */
 function dart3k(v: number, m: number) {
@@ -232,8 +233,11 @@ async function runSync(db: SupabaseClient, deadline: number) {
           const all: Any[] = s.statistics ?? [];
           return { g, name, oname, dbl: isDbl(g), rows: all.filter(r => nm(r.displayName) === name), orows: all.filter(r => nm(r.displayName) === oname) };
         });
-        const per = new Map<string, Any[]>();
-        for (const s of stats) if (s.name && !s.dbl) per.set(s.name, [...(per.get(s.name) ?? []), ...s.rows]);
+        const per = new Map<string, Any[]>(), perBands = new Map<string, Bands[]>();
+        for (const s of stats) if (s.name && !s.dbl) {
+          per.set(s.name, [...(per.get(s.name) ?? []), ...s.rows]);
+          perBands.set(s.name, [...(perBands.get(s.name) ?? []), bands(visitsFromStats(s.rows))]);
+        }
         const day = String(m.endDate ?? iso(m.datePlanned) ?? '').slice(0, 10);
         const label = `${m.round?.name ?? 'Ligaspiel'} · ${side === 'participantHome' ? 'gegen' : 'bei'} ${nm(opp?.displayName ?? '')}`;
         for (const s of stats) {
@@ -251,7 +255,7 @@ async function runSync(db: SupabaseClient, deadline: number) {
           const pid = byName.get(name.toLowerCase());
           if (!pid) { unknown.add(name); continue; }
           const { error } = await db.from('liga_stats').upsert({
-            id: `3k:${m.id}:${pid}`, player_id: pid, team_id: t.id, played_on: day, summary: x01FromStats(rows),
+            id: `3k:${m.id}:${pid}`, player_id: pid, team_id: t.id, played_on: day, summary: { ...x01FromStats(rows), ...sumBands(perBands.get(name) ?? []) },
             label,
             games: rows.filter(r => r.type === 'MATCH').length,
           }, { onConflict: 'id' });

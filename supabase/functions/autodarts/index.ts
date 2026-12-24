@@ -12,6 +12,7 @@
 //   { action: 'disconnect', purge? }           → Verbindung trennen (purge: übernommene Spiele löschen)
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { adminClient, cors, json, publishableKey } from '../_shared/util.ts';
+import { bands } from '../_shared/bands.ts';
 
 type Any = Record<string, any>;
 const AUTH = 'https://api.autodarts.com/auth/v1';
@@ -172,6 +173,7 @@ export function summarize(stats: Any, i: number, pid?: string) {
     coH: n(ms.checkoutsHit) || legsW, coD: n(ms.checkouts),
     hi: n(ms.checkoutPoints), best: legDarts.length ? Math.min(...legDarts) : 0,
     legsW: legsW || n(ms.checkoutsHit), legsP,
+    ...bands(visitsOf(stats, i, pid)),   // n60, n80
     // Leg-Liste nur, wenn sie brauchbar ist (Darts je Leg bekannt)
     ...(legs.length && legs.every(l => l.d) ? { legs } : {}),
   };

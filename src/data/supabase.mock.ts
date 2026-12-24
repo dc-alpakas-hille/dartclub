@@ -51,7 +51,7 @@ function seed() {
       DB.game_players.push({ game_id: g.id, player_id: pid, won: true, summary: summarize(g)[pid] });
     }
   }
-  DB.liga_stats = [{ id: 'l1', player_id: 'p0', team_id: 'odl', played_on: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), summary: { pts: 1503, darts: 81, f9p: 170, f9d: 9, n100: 3, n140: 1, n180: 0, coH: 3, coD: 8, hi: 64, best: 21, legsW: 3, legsP: 4 } }];
+  DB.liga_stats = [{ id: 'l1', player_id: 'p0', team_id: 'odl', played_on: new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10), summary: { pts: 1503, darts: 81, f9p: 170, f9d: 9, n60: 7, n80: 4, n100: 3, n140: 1, n180: 0, coH: 3, coD: 8, hi: 64, best: 21, legsW: 3, legsP: 4 } }];
   // Einzelne Ligaspiele (Einzel und Doppel) wie aus dem 3K-Abgleich
   const ago = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   const side = (legs: [number, number, boolean, number | null][], x: { f9p: number; n100: number; n140: number; n180: number }) => {

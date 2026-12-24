@@ -120,15 +120,16 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
 }
 
 /** Geworfene hohe Aufnahmen (X01, Highscore): gesamt und im Schnitt pro Spiel; die Stufen überschneiden sich nicht */
-export interface HighRow { label: string; range: string; total: number; avg: number }
+export interface HighRow { label: string; range: string; /** Spiele, bei denen diese Stufe erfasst ist */ games: number; total: number; avg: number }
 export const gamesIn = (l: Rec[]) => l.reduce((a, r) => a + (r.games || 1), 0);
+const HIGH = [['180', '', 'n180'], ['140+', '140–179', 'n140'], ['100+', '100–139', 'n100'], ['80+', '80–99', 'n80'], ['60+', '60–79', 'n60']] as const;
 export function highPerGame(type: GameType, l: Rec[]): HighRow[] {
   if ((type !== 'x01' && type !== 'hs') || !l.length) return [];
-  const n = gamesIn(l);
-  const steps: [string, string, string][] = [['180', '', 'n180'], ['140+', '140–179', 'n140'], ['100+', '100–139', 'n100'],
-    // X01-Zusammenfassungen kennen 60+ und 80+ nicht
-    ...(type === 'hs' ? [['80+', '80–99', 'n80'], ['60+', '60–79', 'n60']] as [string, string, string][] : [])];
-  return steps.map(([label, range, k]) => { const total = sumOf(l, k); return { label, range, total, avg: total / n }; });
+  return HIGH.map(([label, range, k]) => {
+    // Einträge ohne einzelne Aufnahmen kennen 80+ und 60+ nicht: weglassen statt als 0 zu zählen
+    const known = l.filter(r => (r.s as X01Summary | HsSummary)[k] !== undefined), games = gamesIn(known), total = sumOf(known, k);
+    return { label, range, games, total, avg: games ? total / games : NaN };
+  });
 }
 
 /** Check80: Versuche je Zahl über alle Spiele (nur Spiele mit erfassten Versuchen je Zahl) */

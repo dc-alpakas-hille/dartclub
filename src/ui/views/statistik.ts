@@ -164,12 +164,12 @@ export function reportPage(back: string, sub = '') {
 
 /** 180er, 140+, 100+ … im Schnitt pro Spiel */
 function highTable(t: GameType, l: Rec[]) {
-  const rows = highPerGame(t, l), n = gamesIn(l);
+  const rows = highPerGame(t, l), n = gamesIn(l), part = rows.find(r => r.games < n);
   if (!rows.length) return nothing;
   return html`<section class="card" style="margin-top:14px"><h3 class="h3">Hohe Aufnahmen pro Spiel</h3>
     <table class="t"><thead><tr><th>Aufnahme</th><th class="r">Ø pro Spiel</th><th class="r">Gesamt</th></tr></thead>
-      <tbody>${rows.map(r => html`<tr><td><b>${r.label}</b>${r.range ? html` <span class="mut small">${r.range}</span>` : nothing}</td><td class="r"><b>${fmt(r.avg, 2)}</b></td><td class="r">${r.total}</td></tr>`)}</tbody></table>
-    <p class="mut small">Aus ${n} ${n === 1 ? 'Spiel' : 'Spielen'} im Zeitraum. Ein Spiel ist die ganze Partie${t === 'x01' ? ' mit allen Legs' : ''}.</p></section>`;
+      <tbody>${rows.map(r => html`<tr><td><b>${r.label}</b>${r.range ? html` <span class="mut small">${r.range}</span>` : nothing}</td><td class="r"><b>${r.games ? fmt(r.avg, 2) : '–'}</b></td><td class="r">${r.games ? r.total : '–'}</td></tr>`)}</tbody></table>
+    <p class="mut small">Aus ${n} ${n === 1 ? 'Spiel' : 'Spielen'} im Zeitraum. Ein Spiel ist die ganze Partie${t === 'x01' ? ' mit allen Legs' : ''}.${part ? ` 80+ und 60+ aus ${part.games} ${part.games === 1 ? 'Spiel' : 'Spielen'}, bei den übrigen fehlen die einzelnen Aufnahmen.` : ''}</p></section>`;
 }
 
 /** Check80: wie viele Versuche jede Zahl gebraucht hat */

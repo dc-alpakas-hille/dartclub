@@ -157,7 +157,7 @@ function gameCard(title: string, g: LigaGame | undefined, pid: string, empty: st
       <div class="card kpi"><span>180er</span><div class="num">${g.s.n180}</div></div>
       <div class="card kpi"><span>Höchstes Finish</span><div class="num">${g.s.hi || '–'}</div></div>
     </div>
-    ${tbl('Scoring', ['100+', '140+', '180'], () => sides.map(([nm, s]) => row(nm, [s.n100, s.n140, s.n180])))}
+    ${tbl('Scoring', ['60+', '80+', '100+', '140+', '180'], () => sides.map(([nm, s]) => row(nm, [s.n60 ?? '–', s.n80 ?? '–', s.n100, s.n140, s.n180])))}
     ${tbl('Averages', ['Ø', 'First 9'], () => sides.map(([nm, s]) => row(nm, [n(avgOf(s)), n(f9Of(s))])))}
     ${legs ? html`
       <div id="legs"></div>
