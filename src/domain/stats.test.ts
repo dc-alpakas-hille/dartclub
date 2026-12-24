@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kpis, type Rec } from './stats';
+import { kpis, markedLeg, type Rec } from './stats';
 
 const fmt = (n: number, d = 1) => n.toFixed(d);
 const best = (type: 'hs' | 'cri', l: Rec[]) => kpis(type, l, fmt).find(k => k.label === 'Beste Partie')!;
@@ -19,4 +19,32 @@ describe('Beste Partie führt zum Spiel', () => {
     expect(k.open!.map(o => o.rec.gameId)).toEqual(['b']);
   });
   it('andere Rundenzahl: kein Link', () => { expect(best('hs', [hs('a', '2026-12-01', 5, 300)]).value).toBe('–'); });
+});
+
+describe('X01: Bestes Leg und Höchstes Finish führen zum Spiel', () => {
+  const x = (gameId: string, date: string, best: number, hi: number): Rec => ({ gameId, date, type: 'x01', source: 'train', y: 50,
+    s: { pts: 501, darts: 30, f9p: 150, f9d: 9, n100: 0, n140: 0, n180: 0, coH: 1, coD: 1, hi, best, legsW: 1, legsP: 1 } });
+  const open = (l: Rec[], label: string) => kpis('x01', l, fmt).find(k => k.label === label)!;
+  it('findet Spiel und Leg', () => {
+    const l = [x('a', '2026-12-01', 18, 40), x('b', '2026-12-02', 0, 0), x('c', '2026-12-03', 21, 121)];
+    expect(open(l, 'Bestes Leg')).toMatchObject({ value: '18 Darts', open: [{ rec: { gameId: 'a' }, leg: { by: 'best', v: 18 } }] });
+    expect(open(l, 'Höchstes Finish')).toMatchObject({ value: '121', open: [{ rec: { gameId: 'c' }, leg: { by: 'hi', v: 121 } }] });
+  });
+  it('ohne gewonnenes Leg: Strich und kein Link', () => {
+    for (const n of ['Bestes Leg', 'Höchstes Finish']) expect(open([x('b', '2026-12-02', 0, 0)], n)).toMatchObject({ value: '–', open: [] });
+  });
+  it('markiert nur gewonnene Legs', () => {
+    const legs = [{ d: 18, w: false, co: null }, { d: 18, w: true, co: 40 }, { d: 24, w: true, co: 121 }];
+    expect(markedLeg(legs, { by: 'best', v: 18 })).toBe(1);
+    expect(markedLeg(legs, { by: 'hi', v: 121 })).toBe(2);
+    expect(markedLeg(undefined, { by: 'best', v: 18 })).toBeNull();
+    expect(markedLeg(legs, null)).toBeNull();
+  });
+});
+describe('Highscore: Höchste Aufnahme führt zum Spiel', () => {
+  it('nimmt das Spiel mit der höchsten Aufnahme', () => {
+    const a = hs('a', '2026-12-01', 10, 600), b = hs('b', '2026-12-02', 10, 500);
+    (a.s as any).hi = 180;
+    expect(kpis('hs', [a, b], fmt).find(k => k.label === 'Höchste Aufnahme')).toMatchObject({ value: '180', open: [{ rec: { gameId: 'a' } }] });
+  });
 });
