@@ -1,6 +1,7 @@
 import { html, nothing } from 'lit-html';
-import { S, active, extVisits, player, retryVisits, toggleAd, withAd, type AdSide, type ExtVisit, type LigaGame, type LigaSide } from '../../data/store';
+import { S, active, extVisits, player, retryVisits, toggleAd, withAd, type AdGame, type AdSide, type ExtVisit, type LigaGame, type LigaRow, type LigaSide } from '../../data/store';
 import { WD, dShort, fmt, parseYmd } from '../../lib/util';
+import { ligaGamesOf } from '../../domain/liga';
 import { U, rerender } from '../core';
 
 /**
@@ -11,14 +12,14 @@ import { U, rerender } from '../core';
  */
 
 const side = (x: AdSide): LigaSide => ({ ...x, legs: x.legs ?? [] });
+const adGame = (a: AdGame): LigaGame => ({
+  id: a.id, eventId: 0, teamId: null, date: a.date, kind: 'einzel', players: [a.playerId], names: player(a.playerId)?.name ?? '',
+  opponent: a.opponent ?? 'Gegner', label: 'Autodarts', s: side(a.summary), opp: a.opp ? side(a.opp) : null,
+});
 /** Autodarts-Spiele eines Spielers im Format der Ligaspiele (immer Einzel) */
 function adGames(pid: string): LigaGame[] {
-  const me = player(pid)?.name ?? '';
   // nur fertig gespielte Spiele: abgebrochene (kein Leg gewonnen, z. B. 0:0) zählen nicht
-  return (S.ad ?? []).filter(a => a.playerId === pid && a.summary?.darts && (a.summary.legsW || a.opp?.legsW)).map(a => ({
-    id: a.id, eventId: 0, teamId: null, date: a.date, kind: 'einzel' as const, players: [pid], names: me,
-    opponent: a.opponent ?? 'Gegner', label: 'Autodarts', s: side(a.summary), opp: a.opp ? side(a.opp) : null,
-  }));
+  return (S.ad ?? []).filter(a => a.playerId === pid && a.summary?.darts && (a.summary.legsW || a.opp?.legsW)).map(adGame);
 }
 
 const avgOf = (s: LigaSide) => (s.darts ? (s.pts / s.darts) * 3 : NaN);
@@ -228,10 +229,34 @@ function records(pid: string) {
     ${out.map(r => html`<div class="gm1"><span>${r.cat}<span class="mut small"> · ${r.who}${r.league ? ` · ${r.league}` : ''}</span></span><b>${r.v}</b></div>`)}</section>`;
 }
 
+const adLink = (g: LigaGame) => (g.id.startsWith('ad:')
+  ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${g.id.slice(3)}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing);
+
+/** Autodarts-Spiel oder Ligaspieltag aus der Statistikliste; null, wenn der Eintrag nicht mehr da ist */
+export function extGamePage(id: string, back: () => void) {
+  const page = (title: string, sub: string, body: unknown) => html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zur Statistik</button>
+    <h2>${title}</h2><div class="mut small">${sub}</div></div></div>${body}`;
+  const a = S.ad?.find(x => x.id === id);
+  if (a) { const g = adGame(a); return page(`${g.names} gegen ${g.opponent}`, `Autodarts · ${dShort(g.date)}`, html`${gameCard('Einzel', g, a.playerId, '')}${adLink(g)}`); }
+  const l = S.liga.find(x => x.id === id);
+  if (!l) return null;
+  const games = ligaGamesOf(l, S.ligaGames ?? []), name = player(l.playerId)?.name ?? '?';
+  const sub = `Liga · ${dShort(l.date)}${l.label ? ` · ${l.label}` : ''}`;
+  if (games.length) return page(games.length === 1 ? `${name} gegen ${games[0].opponent}` : `${name}: ${games.length} Einzel`, sub,
+    html`<div class="bgrid">${games.map((g, i) => html`<div>${gameCard(games.length > 1 ? `${i + 1}. Einzel` : 'Einzel', g, l.playerId, '')}</div>`)}</div>`);
+  return page(name, sub, ligaSum(l));
+}
+/** Ligaspieltag ohne einzelne Spiele von 3K: nur die Summen des Spielers */
+function ligaSum(l: LigaRow) {
+  const s = l.summary as LigaSide;
+  const k = (label: string, v: unknown) => html`<div class="card kpi"><span>${label}</span><div class="num">${v}</div></div>`;
+  return html`<div class="kpis">${k('3-Dart-Ø', n(avgOf(s)))}${k('First 9', n(f9Of(s)))}${k('Legs', `${s.legsW} : ${lost(s)}`)}${k('100+ / 140+ / 180', `${s.n100} / ${s.n140} / ${s.n180}`)}${k('Höchstes Finish', s.hi || '–')}${k('Bestes Leg', s.best ? `${s.best} Darts` : '–')}</div>
+    <p class="mut small">Für diesen Spieltag liegen nur die zusammengefassten Einzel vor.</p>`;
+}
+
 /** Ein einzelnes Spiel mit hervorgehobenem Leg (aus „Bestes Leg“ geöffnet) */
 function legPage(g: LigaGame, i: number | null, title: string, pid: string, game = false) {
   const back = () => { U.bestLeg = null; rerender(); scrollTo(0, 0); };
-  const adId = g.id.startsWith('ad:') ? g.id.slice(3) : null;
   // markierte Spalte in den Leg-Tabellen sichtbar machen, ohne die Seite zu verschieben (oben steht das Leg im Detail)
   requestAnimationFrame(() => document.querySelectorAll<HTMLElement>('.best .rtw').forEach(w => { const c = w.querySelector<HTMLElement>('.hl'); if (c) w.scrollLeft = c.offsetLeft - w.clientWidth / 2 + c.offsetWidth / 2; }));
   return html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zu ${U.bestOvOn ? 'Bestenliste' : 'Bestes Einzel & Doppel'}</button>
@@ -240,7 +265,7 @@ function legPage(g: LigaGame, i: number | null, title: string, pid: string, game
       <div class="mut small">${WD[parseYmd(g.date).getDay()]}, ${dShort(g.date)} · ${g.names} gegen ${g.opponent}${g.label ? ` · ${g.label}` : ''}</div>
       ${visitsSection(g, i)}</section>` : nothing}
     ${gameCard(g.kind === 'doppel' ? 'Doppel' : 'Einzel', g, pid, '', i, i == null)}
-    ${adId ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${adId}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing}`;
+    ${adLink(g)}`;
 }
 
 /** Spiele eines Spielers für die Auswertung (3K, auf Wunsch mit Autodarts) */

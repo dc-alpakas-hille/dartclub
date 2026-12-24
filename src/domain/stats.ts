@@ -3,7 +3,7 @@ import type { AtcSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameTyp
 
 /** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
 export type Source = 'train' | 'tour' | 'liga' | 'auto';
-export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string }
+export interface Rec { date: string; type: GameType; source: Source; s: Summary; y: number; label?: string; gameId?: string; /** Eintrag aus Autodarts oder Liga (3K) */ extId?: string }
 
 export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) => number }> = {
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
