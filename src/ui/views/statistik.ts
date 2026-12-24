@@ -2,11 +2,12 @@ import { html, nothing } from 'lit-html';
 import { METRIC, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
-import { x01Report } from './report';
+import { winnerOf } from '../../domain/engine';
+import { c80Tries, gameTable, visitTable, x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
 import { GN } from './training';
-import { bestPage } from './best';
+import { bestPage, extGamePage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
@@ -21,11 +22,11 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   }
   if (type === 'x01' && (only === 'auto' || (only !== 'liga' && withAd()))) for (const a of S.ad ?? []) {
     if (a.playerId !== pid || a.date < from) continue;
-    out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `gegen ${a.opponent ?? 'Gegner'}${a.legs ? ' · ' + a.legs : ''}` });
+    out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `gegen ${a.opponent ?? 'Gegner'}${a.legs ? ' · ' + a.legs : ''}`, extId: a.id });
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
-    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined });
+    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id });
   }
   return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -128,16 +129,25 @@ async function delGame(id: string, date: string) {
 }
 
 export async function openReport(id: string, names?: Record<string, string>) {
-  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+  const y = scrollY;
+  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repY = y; U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+}
+/** Zurück aus einem Spiel: wieder an die Stelle der Liste, an der es angetippt wurde */
+const leave = () => { U.rep = null; U.ext = null; rerender(); scrollTo(0, U.repY ?? 0); };
+/** Spiel aus der Liste öffnen: App-Spiele mit allen Aufnahmen, Autodarts und Liga aus den übernommenen Werten */
+function openRec(r: Rec) {
+  if (r.gameId) return void openReport(r.gameId);
+  U.repY = scrollY; U.ext = r.extId; rerender(); scrollTo(0, 0);
 }
 /** Ausführliche Auswertung eines gespeicherten Spiels (aus Statistik oder Turnier geöffnet) */
 export function reportPage(back: string, sub = '') {
   const { g, minutes, names } = U.rep as { g: import('../../domain/types').Game; minutes: number | null; names?: Record<string, string> };
   const nm = (p: string) => names?.[p] ?? pname(p);
+  const x01 = g.type === 'x01';
   const sum = new Map<string, number>(g.pids.map(p => [p, g.visits.filter(v => v.playerId === p && v.finish).length]));
-  return html`<div class="head"><div><button class="lnk" @click=${() => { U.rep = null; rerender(); }}>← ${back}</button>
-    <h2>${g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ')}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}</div></div></div>
-    ${x01Report(g, nm, minutes)}`;
+  return html`<div class="head"><div><button class="lnk" @click=${leave}>← ${back}</button>
+    <h2>${x01 ? g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ') : `${GN[g.type]} · ${g.pids.map(nm).join(', ')}`}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}${!x01 && minutes ? ` · Dauer ${minutes} Min.` : ''}</div></div></div>
+    ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : nothing}${visitTable(g, nm)}`}`;
 }
 
 /** Check80: wie viele Versuche jede Zahl gebraucht hat */
@@ -153,6 +163,7 @@ function c80Table(l: Rec[]) {
 
 export function statistikView() {
   if (U.rep) return reportPage('Zurück zur Statistik');
+  if (U.ext) { const page = extGamePage(U.ext, leave); if (page) return page; U.ext = null; }
   if (U.best && player(U.best)) return bestPage(U.best);
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
@@ -210,9 +221,10 @@ export function statistikView() {
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     ${t === 'c80' ? c80Table(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
+      ${l.length ? html`<p class="mut small">Spiel antippen für die ausführliche Statistik.</p>` : nothing}
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
-      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr><td>${x.gameId && t === 'x01' ? html`<button class="lnk" title="Ausführliche Auswertung" @click=${() => openReport(x.gameId!)}>${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button>` : html`${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)}`}</td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga', auto: 'Autodarts' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
-        ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${() => delGame(x.gameId!, x.date)}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
+      <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr class="open" @click=${() => openRec(x)}><td><button class="lnk" title="Spielstatistik anzeigen">${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button></td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga', auto: 'Autodarts' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
+        ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${(e: Event) => { e.stopPropagation(); void delGame(x.gameId!, x.date); }}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
       ${l.length > 8 ? html`<button class="lnk" @click=${() => { U.stAll = !U.stAll; rerender(); }}>${U.stAll ? 'Nur die letzten 8 zeigen' : `Alle ${l.length} Einheiten zeigen`}</button>` : nothing}
       ${isAdmin() ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>
     ${rank}`;

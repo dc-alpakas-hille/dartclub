@@ -17,7 +17,7 @@ const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
-import { x01Report } from './report';
+import { c80Tries, gameTable, x01Report } from './report';
 
 export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80' };
 const GD: Record<GameType, string> = {
@@ -476,29 +476,10 @@ async function abort(g: Game) {
 
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
-  const sum = summarize(g);
-  const hd: Record<GameType, string[]> = { x01: ['3-Dart-Ø', '9-Dart-Ø', '180', '140+', '100+', '80+', 'Checkout-Quote', 'Ø Checkout', 'Höchstes Checkout', 'Bestes Leg'], cri: ['MPR', 'Marks', 'Runden'], atc: ['Trefferquote', 'Darts', 'Durch'], bob: ['Punkte', 'Treffer', 'Doppelquote'], hs: ['Punkte', '3-Dart-Ø', 'Höchste', '60+', '80+', '100+/140+/180'], c121: ['Höchster Check', 'Checks', 'Ø Darts/Check', 'Endstand'], c170: ['Checks', 'Quote', 'Ø Darts/Check'], c80: ['Gecheckt', 'Versuche', 'Ø Versuche/Zahl', 'Im 1. Versuch'] };
-  const cells = (s: any, pid: string) => {
-    if (g.type === 'x01') {
-      const x = s as X01Summary, vs = g.visits.filter(v => v.playerId === pid), fins = vs.filter(v => v.finish && v.dartsThrown > 0).map(v => v.restBefore ?? v.score);
-      const n80 = vs.filter(v => !v.bust && v.score >= 80 && v.score < 100).length;
-      return [fmt((x.pts / x.darts) * 3), fmt(x.f9d ? (x.f9p / x.f9d) * 3 : NaN), String(x.n180), String(x.n140), String(x.n100), String(n80),
-        x.coD ? fmt((x.coH / x.coD) * 100, 0) + ' %' : '–', fins.length ? fmt(fins.reduce((a, b) => a + b, 0) / fins.length, 1) : '–',
-        fins.length ? String(Math.max(...fins)) : '–', x.best ? x.best + ' Darts' : '–'];
-    }
-    if (g.type === 'cri') return [fmt(s.marks / s.rounds, 2), String(s.marks), String(s.rounds)];
-    if (g.type === 'atc') return [fmt((s.hits / s.darts) * 100, 0) + ' %', String(s.darts), s.fin ? 'ja' : 'nein'];
-    if (g.type === 'c121') return [s.best ? String(s.best) : '–', `${s.checks} / ${s.att}`, s.checks ? fmt(s.cDarts / s.checks, 1) : '–', String(s.top)];
-    if (g.type === 'c170') return [`${s.checks} / ${s.att}`, s.att ? fmt((s.checks / s.att) * 100, 0) + ' %' : '–', s.checks ? fmt(s.cDarts / s.checks, 1) : '–'];
-    if (g.type === 'c80') return [`${s.n} / ${s.total}`, String(s.visits), s.n ? fmt(s.visits / s.n, 2) : '–', s.n ? fmt((s.first / s.n) * 100, 0) + ' %' : '–'];
-    if (g.type === 'hs') return [String(s.pts), fmt(s.darts ? (s.pts / s.darts) * 3 : NaN), String(s.hi), String(s.n60 ?? 0), String(s.n80 ?? 0), `${s.n100} / ${s.n140} / ${s.n180}`];
-    return [String(s.score), String(s.hits), fmt((s.hits / s.darts) * 100, 0) + ' %'];
-  };
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : 'in der Statistik gespeichert'}</span></div>
-    <div class="card" style="overflow-x:auto"><table class="t stack"><thead><tr><th>Spieler</th>${hd[g.type].map(h => html`<th class="r">${h}</th>`)}</tr></thead>
-    <tbody>${g.pids.map(p => html`<tr><td data-l="Spieler">${p === win ? '🏆 ' : ''}${pname(p)}</td>${cells(sum[p], p).map((x, i) => html`<td class="r" data-l=${hd[g.type][i]}>${x}</td>`)}</tr>`)}</tbody></table></div>
+    ${gameTable(g, win, pname)}
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
-    ${g.type === 'c80' ? html`<div class="card" style="margin-top:12px"><h3 class="h3">Versuche je Zahl</h3>${g.pids.map(p => html`<p>${g.pids.length > 1 ? html`<b>${pname(p)}:</b> ` : nothing}${((sum[p] as any).per ?? []).map(([n, t, ok]: [number, number, number]) => `${n} ${ok ? '✓' : '(offen)'} ${t}×`).join(' · ') || '–'}</p>`)}</div>` : nothing}
+    ${g.type === 'c80' ? c80Tries(g, pname) : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; if (location.hash.slice(1) === 'turniere') rerender(); else location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>
