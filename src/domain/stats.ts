@@ -36,7 +36,10 @@ export function regression(l: Rec[]): { a: number; b: number } | null {
   return { b, a: my - b * mx };
 }
 
-export interface Kpi { label: string; value: string }
+/** open: Teile des Werts, die zu einem bestimmten Spiel gehören (z. B. „Beste Partie“) */
+export interface Kpi { label: string; value: string; open?: { text: string; rec: Rec }[] }
+/** Eintrag mit dem höchsten Wert, bei Gleichstand der neueste */
+const top = (l: Rec[], v: (r: Rec) => number) => l.reduce((b, r) => (v(r) > v(b) || (v(r) === v(b) && r.date >= b.date) ? r : b));
 
 export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => string): Kpi[] {
   if (!l.length) return [];
@@ -52,9 +55,10 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
       k('Bestes Leg', Number.isFinite(best) ? best + ' Darts' : '–'),
     ];
   }
+  const game = (label: string, open: { text: string; rec: Rec }[]): Kpi => ({ label, value: open.map(o => o.text).join(' · ') || '–', open });
   if (type === 'cri') return [
     k('Marks pro Runde', fmt(sumOf(l, 'marks') / sumOf(l, 'rounds'), 2)),
-    k('Beste Partie', fmt(Math.max(...l.map(x => x.y)), 2)),
+    game('Beste Partie', [top(l, x => x.y)].map(rec => ({ text: fmt(rec.y, 2), rec }))),
     k('Partien', String(l.length)),
   ];
   if (type === 'c80') {
@@ -79,11 +83,12 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     ];
   }
   if (type === 'hs') {
-    const by = (r: number) => l.filter(x => (x.s as HsSummary).rounds === r).map(x => (x.s as HsSummary).pts);
-    const best = [10, 20, 30, 50].map(r => [r, by(r)] as const).filter(([, v]) => v.length).map(([r, v]) => `${Math.max(...v)} (${r} R.)`);
+    const pts = (x: Rec) => (x.s as HsSummary).pts;
+    const best = [10, 20, 30, 50].map(r => [r, l.filter(x => (x.s as HsSummary).rounds === r)] as const).filter(([, v]) => v.length)
+      .map(([r, v]) => { const rec = top(v, pts); return { text: `${pts(rec)} (${r} R.)`, rec }; });
     return [
       k('3-Dart-Ø', fmt(avg3(l))),
-      k('Beste Partie', best.length ? best.join(' · ') : '–'),
+      game('Beste Partie', best),
       k('Höchste Aufnahme', String(Math.max(...l.map(x => (x.s as HsSummary).hi || 0)))),
       k('60+ / 80+', `${sumOf(l, 'n60')} / ${sumOf(l, 'n80')}`),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),

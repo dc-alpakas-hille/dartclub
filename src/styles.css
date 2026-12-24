@@ -290,6 +290,8 @@ html.tv .lgrid{grid-template-columns:repeat(auto-fill,minmax(380px,1fr))}
 .lnkrow{width:100%;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;color:inherit;cursor:pointer;text-align:left;min-height:0}
 .lnkrow b{color:var(--a)}
 .bm.has{cursor:pointer}
+/* .num schneidet lange Werte ab; mit mehreren Spielen bricht es um, damit jedes antippbar bleibt */
+.kpi.open{cursor:pointer}.kpi.open:hover{border-color:var(--ab)}.kpi .num:has(button){white-space:normal;overflow:visible}.kpi .num button{font:inherit;letter-spacing:inherit;color:var(--a);background:none;border:0;padding:4px 0;min-height:0;white-space:nowrap;cursor:pointer}
 tr.open{cursor:pointer}tr.open .lnk{text-align:left}tr.open:hover td{background:color-mix(in srgb,var(--ab) 12%,var(--card))}
 .bm.has:hover{outline:2px solid var(--a)}
 .bm.has::after{content:"Statistik ›";display:block;padding:3px 10px 5px;font-size:12px;font-weight:600;color:var(--a);text-align:right}
