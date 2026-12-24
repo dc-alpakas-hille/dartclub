@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Rec, type Source } from '../../domain/stats';
+import { METRIC, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Kpi, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
@@ -139,6 +139,13 @@ function openRec(r: Rec) {
   if (r.gameId) return void openReport(r.gameId);
   U.repY = scrollY; U.ext = r.extId; rerender(); scrollTo(0, 0);
 }
+/** Kennzahl-Kachel; gehört der Wert zu einem Spiel, öffnet Antippen dieses Spiel (bei mehreren Werten jeder das eigene) */
+function kpiCard(k: Kpi) {
+  if (!k.open?.length) return html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`;
+  const one = k.open.length === 1 ? k.open[0].rec : null;
+  return html`<div class="card kpi ${one ? 'open' : ''}" @click=${() => { if (one) openRec(one); }}><span>${k.label} ›</span>
+    <div class="num">${k.open.map((o, i) => html`${i ? ' · ' : ''}<button title="Spielstatistik anzeigen" @click=${(e: Event) => { e.stopPropagation(); openRec(o.rec); }}>${o.text}</button>`)}</div></div>`;
+}
 /** Ausführliche Auswertung eines gespeicherten Spiels (aus Statistik oder Turnier geöffnet) */
 export function reportPage(back: string, sub = '') {
   const { g, minutes, names } = U.rep as { g: import('../../domain/types').Game; minutes: number | null; names?: Record<string, string> };
@@ -217,7 +224,7 @@ export function statistikView() {
     ${pp.kind === 'gast' ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
     <h3 class="trend">${trend}</h3>
     <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
-    <div class="kpis">${l.length ? kpis(t, l, fmt).map(k => html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
+    <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     ${t === 'c80' ? c80Table(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
