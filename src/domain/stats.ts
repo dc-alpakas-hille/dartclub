@@ -36,26 +36,35 @@ export function regression(l: Rec[]): { a: number; b: number } | null {
   return { b, a: my - b * mx };
 }
 
-/** open: Teile des Werts, die zu einem bestimmten Spiel gehören (z. B. „Beste Partie“) */
-export interface Kpi { label: string; value: string; open?: { text: string; rec: Rec }[] }
+/** Leg, das beim Öffnen gezeigt wird: kürzestes gewonnenes (Darts) oder höchstes Finish (Punkte) */
+export interface LegMark { by: 'best' | 'hi'; v: number }
+/** Teil eines Werts, der zu einem bestimmten Spiel gehört (z. B. „Beste Partie“) */
+export interface KpiOpen { text: string; rec: Rec; leg?: LegMark }
+export interface Kpi { label: string; value: string; open?: KpiOpen[] }
+/** Index des markierten Legs in einer Leg-Liste (d Darts, w gewonnen, co Checkout), sonst null */
+export function markedLeg(legs: { d: number; w: boolean; co: number | null }[] | undefined, m: LegMark | null | undefined): number | null {
+  const i = m && legs ? legs.findIndex(l => l.w && (m.by === 'best' ? l.d : l.co) === m.v) : -1;
+  return i < 0 ? null : i;
+}
 /** Eintrag mit dem höchsten Wert, bei Gleichstand der neueste */
 const top = (l: Rec[], v: (r: Rec) => number) => l.reduce((b, r) => (v(r) > v(b) || (v(r) === v(b) && r.date >= b.date) ? r : b));
 
 export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => string): Kpi[] {
   if (!l.length) return [];
   const k = (label: string, value: string): Kpi => ({ label, value });
+  const game = (label: string, open: KpiOpen[]): Kpi => ({ label, value: open.map(o => o.text).join(' · ') || '–', open });
   if (type === 'x01') {
-    const cq = coRate(l), best = Math.min(...l.map(x => (x.s as X01Summary).best || Infinity));
+    const cq = coRate(l), X = (r: Rec) => r.s as X01Summary;
+    const hi = top(l, r => X(r).hi || 0), best = top(l, r => -(X(r).best || Infinity)), h = X(hi).hi, b = X(best).best;
     return [
       k('3-Dart-Ø', fmt(avg3(l))),
       k('First 9 Ø', fmt((sumOf(l, 'f9p') / sumOf(l, 'f9d')) * 3)),
       k(Number.isFinite(cq) ? `Checkout-Quote (${coParts(l).hit}/${coParts(l).darts})` : 'Checkout-Quote', Number.isFinite(cq) ? fmt(cq, 0) + ' %' : '–'),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
-      k('Höchstes Finish', String(Math.max(...l.map(x => (x.s as X01Summary).hi || 0)) || '–')),
-      k('Bestes Leg', Number.isFinite(best) ? best + ' Darts' : '–'),
+      game('Höchstes Finish', h ? [{ text: String(h), rec: hi, leg: { by: 'hi', v: h } }] : []),
+      game('Bestes Leg', b ? [{ text: `${b} Darts`, rec: best, leg: { by: 'best', v: b } }] : []),
     ];
   }
-  const game = (label: string, open: { text: string; rec: Rec }[]): Kpi => ({ label, value: open.map(o => o.text).join(' · ') || '–', open });
   if (type === 'cri') return [
     k('Marks pro Runde', fmt(sumOf(l, 'marks') / sumOf(l, 'rounds'), 2)),
     game('Beste Partie', [top(l, x => x.y)].map(rec => ({ text: fmt(rec.y, 2), rec }))),
@@ -89,7 +98,7 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('3-Dart-Ø', fmt(avg3(l))),
       game('Beste Partie', best),
-      k('Höchste Aufnahme', String(Math.max(...l.map(x => (x.s as HsSummary).hi || 0)))),
+      game('Höchste Aufnahme', [top(l, x => (x.s as HsSummary).hi || 0)].map(rec => ({ text: String((rec.s as HsSummary).hi || 0), rec }))),
       k('60+ / 80+', `${sumOf(l, 'n60')} / ${sumOf(l, 'n80')}`),
       k('100+ / 140+ / 180', `${sumOf(l, 'n100')} / ${sumOf(l, 'n140')} / ${sumOf(l, 'n180')}`),
       k('Partien', String(l.length)),

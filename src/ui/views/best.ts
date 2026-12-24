@@ -2,6 +2,7 @@ import { html, nothing } from 'lit-html';
 import { S, active, extVisits, player, retryVisits, toggleAd, withAd, type AdGame, type AdSide, type ExtVisit, type LigaGame, type LigaRow, type LigaSide } from '../../data/store';
 import { WD, dShort, fmt, parseYmd } from '../../lib/util';
 import { ligaGamesOf } from '../../domain/liga';
+import { markedLeg, type LegMark } from '../../domain/stats';
 import { U, rerender } from '../core';
 
 /**
@@ -232,18 +233,18 @@ function records(pid: string) {
 const adLink = (g: LigaGame) => (g.id.startsWith('ad:')
   ? html`<p><a class="btn" href=${`https://play.autodarts.com/history/matches/${g.id.slice(3)}`} target="_blank" rel="noopener">In Autodarts öffnen</a></p>` : nothing);
 
-/** Autodarts-Spiel oder Ligaspieltag aus der Statistikliste; null, wenn der Eintrag nicht mehr da ist */
-export function extGamePage(id: string, back: () => void) {
+/** Autodarts-Spiel oder Ligaspieltag aus der Statistik, auf Wunsch mit markiertem Leg; null, wenn der Eintrag nicht mehr da ist */
+export function extGamePage(id: string, back: () => void, mark?: LegMark | null) {
   const page = (title: string, sub: string, body: unknown) => html`<div class="head"><div><button class="lnk" @click=${back}>← Zurück zur Statistik</button>
     <h2>${title}</h2><div class="mut small">${sub}</div></div></div>${body}`;
   const a = S.ad?.find(x => x.id === id);
-  if (a) { const g = adGame(a); return page(`${g.names} gegen ${g.opponent}`, `Autodarts · ${dShort(g.date)}`, html`${gameCard('Einzel', g, a.playerId, '')}${adLink(g)}`); }
+  if (a) { const g = adGame(a); return page(`${g.names} gegen ${g.opponent}`, `Autodarts · ${dShort(g.date)}`, html`${gameCard('Einzel', g, a.playerId, '', markedLeg(g.s.legs, mark))}${adLink(g)}`); }
   const l = S.liga.find(x => x.id === id);
   if (!l) return null;
   const games = ligaGamesOf(l, S.ligaGames ?? []), name = player(l.playerId)?.name ?? '?';
   const sub = `Liga · ${dShort(l.date)}${l.label ? ` · ${l.label}` : ''}`;
   if (games.length) return page(games.length === 1 ? `${name} gegen ${games[0].opponent}` : `${name}: ${games.length} Einzel`, sub,
-    html`<div class="bgrid">${games.map((g, i) => html`<div>${gameCard(games.length > 1 ? `${i + 1}. Einzel` : 'Einzel', g, l.playerId, '')}</div>`)}</div>`);
+    html`<div class="bgrid">${games.map((g, i) => html`<div>${gameCard(games.length > 1 ? `${i + 1}. Einzel` : 'Einzel', g, l.playerId, '', markedLeg(g.s.legs, mark))}</div>`)}</div>`);
   return page(name, sub, ligaSum(l));
 }
 /** Ligaspieltag ohne einzelne Spiele von 3K: nur die Summen des Spielers */

@@ -1,5 +1,5 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Kpi, type Rec, type Source } from '../../domain/stats';
+import { METRIC, markedLeg, avg3, c80Numbers, coParts, coRate, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, isAdmin, loadGameDetail, player, pname, toggleAd, withAd } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
@@ -128,23 +128,28 @@ async function delGame(id: string, date: string) {
   try { await deleteGame(id); toast('Spiel gelöscht'); rerender(); } catch (e) { toast((e as Error).message); }
 }
 
-export async function openReport(id: string, names?: Record<string, string>) {
+/** Legs eines Spielers in einem App-Spiel (Ausbullen zählt nicht als Leg mit Darts oder Finish) */
+const legsIn = (g: import('../../domain/types').Game, pid: string) => [...new Set(g.visits.map(v => v.leg))].sort((a, b) => a - b).map(leg => {
+  const vs = g.visits.filter(v => v.leg === leg && v.playerId === pid), f = vs.find(v => v.finish && v.dartsThrown > 0);
+  return { leg, d: vs.reduce((a, v) => a + v.dartsThrown, 0), w: !!f, co: f?.restBefore ?? null };
+});
+export async function openReport(id: string, names?: Record<string, string>, mark?: LegMark) {
   const y = scrollY;
-  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repY = y; U.repLeg = null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repY = y; const legs = mark ? legsIn(U.rep.g, st().p!) : []; U.repLeg = legs[markedLeg(legs, mark) ?? -1]?.leg ?? null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
 }
 /** Zurück aus einem Spiel: wieder an die Stelle der Liste, an der es angetippt wurde */
 const leave = () => { U.rep = null; U.ext = null; rerender(); scrollTo(0, U.repY ?? 0); };
 /** Spiel aus der Liste öffnen: App-Spiele mit allen Aufnahmen, Autodarts und Liga aus den übernommenen Werten */
-function openRec(r: Rec) {
-  if (r.gameId) return void openReport(r.gameId);
-  U.repY = scrollY; U.ext = r.extId; rerender(); scrollTo(0, 0);
+function openRec(r: Rec, mark?: LegMark) {
+  if (r.gameId) return void openReport(r.gameId, undefined, mark);
+  U.repY = scrollY; U.ext = r.extId; U.extMark = mark ?? null; rerender(); scrollTo(0, 0);
 }
 /** Kennzahl-Kachel; gehört der Wert zu einem Spiel, öffnet Antippen dieses Spiel (bei mehreren Werten jeder das eigene) */
 function kpiCard(k: Kpi) {
   if (!k.open?.length) return html`<div class="card kpi"><span>${k.label}</span><div class="num">${k.value}</div></div>`;
-  const one = k.open.length === 1 ? k.open[0].rec : null;
-  return html`<div class="card kpi ${one ? 'open' : ''}" @click=${() => { if (one) openRec(one); }}><span>${k.label} ›</span>
-    <div class="num">${k.open.map((o, i) => html`${i ? ' · ' : ''}<button title="Spielstatistik anzeigen" @click=${(e: Event) => { e.stopPropagation(); openRec(o.rec); }}>${o.text}</button>`)}</div></div>`;
+  const one = k.open.length === 1 ? k.open[0] : null;
+  return html`<div class="card kpi ${one ? 'open' : ''}" @click=${() => { if (one) openRec(one.rec, one.leg); }}><span>${k.label} ›</span>
+    <div class="num">${k.open.map((o, i) => html`${i ? ' · ' : ''}<button title="Spielstatistik anzeigen" @click=${(e: Event) => { e.stopPropagation(); openRec(o.rec, o.leg); }}>${o.text}</button>`)}</div></div>`;
 }
 /** Ausführliche Auswertung eines gespeicherten Spiels (aus Statistik oder Turnier geöffnet) */
 export function reportPage(back: string, sub = '') {
@@ -170,7 +175,7 @@ function c80Table(l: Rec[]) {
 
 export function statistikView() {
   if (U.rep) return reportPage('Zurück zur Statistik');
-  if (U.ext) { const page = extGamePage(U.ext, leave); if (page) return page; U.ext = null; }
+  if (U.ext) { const page = extGamePage(U.ext, leave, U.extMark); if (page) return page; U.ext = null; }
   if (U.best && player(U.best)) return bestPage(U.best);
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
