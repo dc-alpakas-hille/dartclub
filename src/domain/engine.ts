@@ -2,6 +2,7 @@
  * Spiellogik. Der Spielstand wird immer aus den gespeicherten Aufnahmen neu berechnet
  * (Replay). Rückgängig = letzte Aufnahme entfernen; es gibt keinen versteckten Zustand.
  */
+import { isBot } from './bot';
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
@@ -78,6 +79,14 @@ export function x01Cur(g: Game): { pid: string; rest: number; leg: number; dout:
   const s = x01State(g), pid = g.pids[s.turn];
   return { pid, rest: s.players[pid].rest, leg: s.leg, dout: (g.cfg as X01Cfg).dout };
 }
+
+/**
+ * Darts der laufenden Aufnahme, die schon vom Rest abgezogen angezeigt werden. Bei X01 und 121/170 mit „Aufnahme gesamt“ keine:
+ * Der Rest ändert sich erst mit der gebuchten Aufnahme, auch wenn das Board jeden Dart einzeln meldet.
+ * Turniere und der Wurf des Computers bleiben davon unberührt.
+ */
+export const liveDarts = (g: Game): Dart[] =>
+  (g.type === 'x01' || isCo(g)) && g.inputMode === 'visit' && !g.tournament && !isBot(currentPlayer(g)) ? [] : g.buf ?? [];
 
 /** 3-Dart-Average je Spieler und Leg (Index = Leg), überworfene Aufnahmen zählen mit 0 Punkten */
 export function x01LegAvgs(g: Game): Record<string, number[]> {
