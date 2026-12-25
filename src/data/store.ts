@@ -16,7 +16,7 @@ import { invoke, sb } from './supabase';
 import { backoff, classify } from '../lib/net';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
-export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[] }
+export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[]; /** blendet Trainings- bzw. Autodarts-Spiele für andere aus */ hideTraining?: boolean; hideAd?: boolean }
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null; threek_participant?: number | null; threek_backend?: string | null; archived?: boolean }
 /** Frühere 3K-Saison einer Mannschaft (für das Archiv unter Ligen) */
 export interface Season { event_id: number; team_id: string | null; label: string; archived_at?: string }
@@ -218,14 +218,19 @@ const localDate = (iso: string) => ymd(new Date(iso));
 
 async function loadPlayers() {
   const [players, members] = await Promise.all([
-    all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived').order('name').range(a, b)),
+    all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived,hide_training,hide_autodarts').order('name').range(a, b)),
     all<any>((a, b) => sb.from('team_members').select('team_id,player_id,captain').range(a, b)),
   ]);
+  const hid = () => S.players.filter(p => p.hideTraining || p.hideAd).map(p => `${p.id}${+!!p.hideTraining}${+!!p.hideAd}`).join();
+  const before = hid();
   S.players = players.map(p => ({
     id: p.id, name: p.name, kind: p.kind, isAdmin: p.is_admin, mustChange: p.pin_must_change, guestDay: p.guest_day,
     archived: p.archived, teams: members.filter(m => m.player_id === p.id).map(m => m.team_id),
     captainOf: members.filter(m => m.player_id === p.id && m.captain).map(m => m.team_id),
+    hideTraining: !!p.hide_training, hideAd: !!p.hide_autodarts,
   }));
+  // Jemand hat Spiele aus- oder eingeblendet: Der Server liefert jetzt andere Spiele
+  if (hid() !== before) refresh('games');
 }
 async function loadMatches() {
   const since = new Date(Date.now() - 400 * 864e5).toISOString();   // ganze Saison, für den Regel-Check
@@ -449,6 +454,14 @@ export async function setCaptain(pid: string, teamId: string, on: boolean) {
 export const calendarToken = (renew = false) => online<string>(sb.rpc('calendar_token', { p_renew: renew }));
 export const verifyPin = (pid: string, pin: string) => online<boolean>(sb.rpc('verify_pin', { p_player: pid, p_pin: pin }));
 export const setPin = async (pin: string) => { await online(sb.rpc('set_pin', { p_new: pin })); const m = me(); if (m) m.mustChange = false; emit(); };
+/** Eigene Trainings- und Autodarts-Spiele für andere aus- oder einblenden (der Server liefert sie dann nur noch mir) */
+export async function setPrivacy(hideTraining: boolean, hideAd: boolean) {
+  await online(sb.rpc('set_privacy', { p_training: hideTraining, p_autodarts: hideAd }));
+  const m = me(); if (m) { m.hideTraining = hideTraining; m.hideAd = hideAd; }
+  emit();
+}
+/** Zählt ein App-Spiel in Vereinslisten (Rangliste, Setzliste)? Ausgeblendetes Training auf keinem Gerät, damit alle dieselbe Liste sehen */
+export const inClubLists = (pid: string, g: GameRow) => g.source === 'tournament' || !player(pid)?.hideTraining;
 export const resetPin = (pid: string) => online(sb.rpc('reset_pin', { p_player: pid }));
 
 export function createGuest(name: string): string {
