@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { adopt, applyState, asHits, boardVisit, closeTurn, fromBoard, newTurn, setEntry, turnDarts, type BoardDart, type BoardState } from './board';
+import type { Game, GameType } from './types';
+
+const B = (sector: number, ring: string): BoardDart => ({ sector, ring });
+const T20 = B(20, 'treble'), S5 = B(5, 'single_outer'), MISS = B(0, 'miss'), BAD = B(0, '');
+const st = (visit: string | null, darts: BoardDart[], event = 'throw_detected'): BoardState => ({ type: 'state', event, status: 'throw', visit, n_darts: darts.length, darts });
+const game = (type: GameType, cfg: any, pids = ['a', 'b']): Game => ({ id: 'g', type, cfg, pids, visits: [], startedAt: '', inputMode: 'visit' });
+const x01 = (start = 501) => game('x01', { start, legs: 1, dout: true });
+
+describe('Board: Felder', () => {
+  it('übersetzt alle Ringe', () => {
+    expect([T20, S5, B(7, 'single_inner'), B(16, 'double'), B(25, 'bull'), B(25, 'outer_bull'), MISS].map(fromBoard)).toEqual(['T20', 'S5', 'S7', 'D16', 'D25', 'S25', 'M']);
+  });
+  it('nicht lesbare Darts sind keine Fehlwürfe', () => { expect(fromBoard(BAD)).toBeNull(); });
+});
+
+describe('Board: laufende Aufnahme', () => {
+  it('übernimmt Darts einzeln und bucht erst beim Ziehen', () => {
+    const t = newTurn();
+    expect(applyState(t, st('v1', [T20]))).toBe('changed');
+    expect(applyState(t, st('v1', [T20]))).toBe('none');
+    applyState(t, st('v1', [T20, S5, MISS]));
+    expect(turnDarts(t)).toEqual(['T20', 'S5', 'M']);
+    expect(applyState(t, st('v1', [T20, S5, MISS], 'takeout_started'))).toBe('none');
+    expect(applyState(t, st('v2', [], 'visit_complete'))).toBe('end');
+  });
+  it('Korrektur von Hand bleibt, Korrektur in OpenDarts kommt an', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20, S5]));
+    setEntry(t, 0, 'S20');
+    applyState(t, st('v1', [T20, B(12, 'single_outer')], 'throw_corrected'));
+    expect(turnDarts(t)).toEqual(['S20', 'S12']);
+  });
+  it('nachgetragener Dart verschiebt die folgenden Board-Darts nicht', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20]));
+    setEntry(t, 1, 'S1');
+    applyState(t, st('v1', [T20, S5]));
+    expect(turnDarts(t)).toEqual(['T20', 'S1', 'S5']);
+  });
+  it('höchstens drei Darts', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20, T20, T20, S5]));
+    expect(turnDarts(t)).toHaveLength(3);
+  });
+  it('von Hand gebuchte Aufnahme zählt beim Ziehen nicht doppelt', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20, T20, T20]));
+    closeTurn(t);
+    expect(applyState(t, st('v1', [T20, T20, T20], 'takeout_started'))).toBe('none');
+    expect(applyState(t, st('v2', [], 'visit_complete'))).toBe('none');
+    expect(applyState(t, st('v2', [S5]))).toBe('changed');
+    expect(turnDarts(t)).toEqual(['S5']);
+  });
+  it('Reset in OpenDarts verwirft nur die Board-Darts', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20])); setEntry(t, 1, 'S1');
+    expect(applyState(t, st('v2', [], 'manual_reset'))).toBe('changed');
+    expect(turnDarts(t)).toEqual(['S1']);
+  });
+  it('nach Rückgängig gilt der Zwischenstand der App', () => {
+    const t = newTurn(), g = x01();
+    g.buf = ['T20', 'S5'];
+    adopt(g, t);
+    applyState(t, st('v3', [MISS]));
+    expect(turnDarts(t)).toEqual(['T20', 'S5', 'M']);
+  });
+  it('ohne Board eingetragene Darts zählen nach dem Wiederverbinden nicht doppelt', () => {
+    const t = { ...newTurn(), manual: true };
+    expect(applyState(t, st('v1', [T20, S5], 'hello'))).toBe('none');
+    expect(applyState(t, st('v2', [], 'visit_complete'))).toBe('none');
+    expect(applyState(t, st('v2', [S5]))).toBe('changed');
+  });
+  it('nach Neuladen der App geht dieselbe Aufnahme weiter', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20]));
+    const again = JSON.parse(JSON.stringify(t));
+    applyState(again, st('v1', [T20, S5], 'hello'));
+    expect(turnDarts(again)).toEqual(['T20', 'S5']);
+  });
+  it('verpasstes Ziehen (Verbindung weg) überschreibt keine alten Darts', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20, T20]));
+    applyState(t, st('v2', [S5]));
+    expect(turnDarts(t)).toEqual(['T20', 'T20', 'S5']);
+  });
+});
+
+describe('Board: Aufnahme buchen', () => {
+  it('X01: Punkte, fehlende Darts sind daneben', () => {
+    expect(boardVisit(x01(), ['T20', 'S5'])).toMatchObject({ score: 65, darts: ['T20', 'S5', 'M'], dartsThrown: 3, bust: false });
+  });
+  it('X01: Check mit zwei Darts, dritter Dart zählt nicht', () => {
+    expect(boardVisit(x01(40), ['S20', 'D10', 'S1'])).toMatchObject({ finish: true, score: 40, dartsThrown: 2, darts: ['S20', 'D10'] });
+  });
+  it('X01: überworfen', () => {
+    expect(boardVisit(x01(20), ['T20'])).toMatchObject({ bust: true, score: 0, dartsThrown: 3 });
+  });
+  it('Check80: Einzeldarts ergeben Check oder kein Check', () => {
+    const g = game('c80', { rounds: 1, targets: [40] }, ['a']);
+    expect(boardVisit(g, ['D20'])).toMatchObject({ finish: true, dartsThrown: 1 });
+    expect(boardVisit(g, ['S20', 'S1', 'M'])).toMatchObject({ finish: false });
+  });
+  it('Around the Clock: jeder Treffer rückt weiter', () => {
+    expect(asHits(game('atc', { v: 'D' }), ['D1', 'S2', 'D2'])).toEqual(['D1', 'M', 'D2']);
+    expect(asHits(game('atc', { v: 'S' }), ['T1', 'D2', 'S9'])).toEqual(['S1', 'S2', 'M']);
+  });
+  it("Bob's 27: alle drei Darts auf dasselbe Doppel", () => {
+    expect(boardVisit(game('bob', {}), ['D1', 'D1', 'D2'])).toMatchObject({ score: 2 });
+  });
+  it('Highscore und Cricket', () => {
+    expect(boardVisit(game('hs', { rounds: 10 }), ['T20', 'T20', 'T20']).score).toBe(180);
+    expect(boardVisit(game('cri', { rounds: 20 }), ['T20', 'S5', 'D25']).score).toBe(5);
+  });
+});
