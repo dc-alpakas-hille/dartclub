@@ -1,6 +1,6 @@
 import type { BoardTurn } from './board';
 
-export type GameType = 'x01' | 'cri' | 'atc' | 'bob' | 'hs' | 'c121' | 'c170' | 'c80';
+export type GameType = 'x01' | 'cri' | 'atc' | 'atw' | 'bob' | 'hs' | 'c121' | 'c170' | 'c80';
 export type InputMode = 'visit' | 'darts';
 
 /** Ein Dart in Kurzschreibweise: S20, D16, T19, S25 (Single Bull), D25 (Bull), M (daneben). */
@@ -10,6 +10,8 @@ export type Dart = string;
 export interface X01Cfg { start: number; legs: number; dout: boolean; bull51?: boolean }
 export interface CriCfg { rounds: number }
 export interface AtcCfg { v: 'S' | 'D' | 'T' }
+/** Around the World: wie Around the Clock, aber jedes Feld muss hits-mal (1–5) getroffen werden */
+export interface AtwCfg extends AtcCfg { hits: number }
 export type BobCfg = Record<string, never>;
 /** Highscore: feste Rundenzahl, höchste Gesamtpunktzahl gewinnt */
 export interface HsCfg { rounds: number }
@@ -17,7 +19,7 @@ export interface HsCfg { rounds: number }
 export interface CoCfg { attempts: number; safe?: boolean }
 /** Check80: Zufallszahlen 2–80 (beim Start festgelegt, für alle gleich), je Aufnahme ein Versuch */
 export interface C80Cfg { rounds: number; targets: number[] }
-export type GameCfg = X01Cfg | CriCfg | AtcCfg | BobCfg | HsCfg | CoCfg | C80Cfg;
+export type GameCfg = X01Cfg | CriCfg | AtcCfg | AtwCfg | BobCfg | HsCfg | CoCfg | C80Cfg;
 
 /** Eine Aufnahme. Die Felder entsprechen 1:1 der Tabelle visits. */
 export interface Visit {
@@ -63,7 +65,8 @@ export interface X01Summary {
   coH: number; coD: number; hi: number; best: number; legsW: number; legsP: number;
 }
 export interface CriSummary { marks: number; rounds: number; pts: number }
-export interface AtcSummary { hits: number; darts: number; fin: number }
+/** need = nötige Treffer je Feld (nur Around the World) */
+export interface AtcSummary { hits: number; darts: number; fin: number; need?: number }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
 /** n60 = 60–79, n80 = 80–99 Punkte (fehlen bei älteren Spielen → zählen als 0) */

@@ -9,6 +9,7 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   x01: { unit: '3-Dart-Ø', dec: 1, v: (s: X01Summary) => (s.darts ? (s.pts / s.darts) * 3 : NaN) },
   cri: { unit: 'Marks pro Runde', dec: 2, v: (s: CriSummary) => (s.rounds ? s.marks / s.rounds : NaN) },
   atc: { unit: 'Trefferquote in %', dec: 0, v: (s: AtcSummary) => (s.darts ? (s.hits / s.darts) * 100 : NaN) },
+  atw: { unit: 'Trefferquote in %', dec: 0, v: (s: AtcSummary) => (s.darts ? (s.hits / s.darts) * 100 : NaN) },
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
   c121: { unit: 'Höchster Check bei 121', dec: 0, v: (s: CoSummary) => s.best || NaN },
   c170: { unit: 'Checkquote 170 in %', dec: 0, v: (s: CoSummary) => (s.att ? (s.checks / s.att) * 100 : NaN) },
@@ -109,6 +110,17 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('Trefferquote', fmt((sumOf(l, 'hits') / sumOf(l, 'darts')) * 100, 0) + ' %'),
       k('Wenigste Darts', fin.length ? String(Math.min(...fin)) : '–'),
+      k('Durchgänge', String(l.length)),
+    ];
+  }
+  if (type === 'atw') {
+    // Je nach Einstellung sind unterschiedlich viele Treffer nötig: Bestwerte nur innerhalb derselben Einstellung vergleichen
+    const A = (r: Rec) => r.s as AtcSummary, fin = l.filter(r => A(r).fin);
+    const best = [1, 2, 3, 4, 5].map(n => [n, fin.filter(r => A(r).need === n)] as const).filter(([, v]) => v.length)
+      .map(([n, v]) => { const rec = top(v, r => -A(r).darts); return { text: `${A(rec).darts} (${n}×)`, rec }; });
+    return [
+      k('Trefferquote', fmt((sumOf(l, 'hits') / sumOf(l, 'darts')) * 100, 0) + ' %'),
+      game('Wenigste Darts (Treffer je Feld)', best),
       k('Durchgänge', String(l.length)),
     ];
   }

@@ -432,3 +432,16 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
   .ingame .binp:has(.bview) .bvis:not(.edit) button{min-height:clamp(56px,11vh,180px);font-size:clamp(32px,8vh,80px)}
   .ingame .binp:has(.bview) .bhint{display:none}
 }
+
+/* Around the Clock / Around the World: Zielfeld umrahmt, auf Foto, Live-Bild oder gezeichnetem Board */
+.tfr{fill:none;stroke:#19e3ff;stroke-width:5;stroke-linejoin:round}.tfr.dark{stroke:#0e0e0e;stroke-width:10}
+.tboard{display:block;width:100%;aspect-ratio:1}
+.tboard .rim{fill:#0e0e0e}.tboard .da{fill:#262626}.tboard .li{fill:#d9cdb0}.tboard .re{fill:#a3292b}.tboard .gr{fill:#1f7a47}
+.tboard .tfill{fill:#19e3ff;opacity:.45}
+.tboard text,.bview .tboard text{font:700 24px "Barlow Condensed","Arial Narrow",system-ui,sans-serif;fill:#cfcfcf;stroke:none;text-anchor:middle;dominant-baseline:central}
+.tboard text.on,.bview .tboard text.on{fill:#19e3ff;font-size:32px}
+.bview board-live .over{position:absolute;inset:0;z-index:1;width:100%;height:100%;pointer-events:none}
+.tgt.wb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;gap:10px;padding:4px 4px 10px}
+.tgt.wb .num{font-size:clamp(64px,12vw,120px)}.tgt.wb .tboard{max-width:360px;margin:0 auto}
+.hdots{display:inline-flex;gap:6px;margin:2px 0 6px}.hdots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--a)}.hdots i.on{background:var(--a)}
+@media (orientation:landscape) and (min-width:820px) and (min-height:480px){.ingame .tgt.wb .tboard{max-width:min(100%,48vh)}}

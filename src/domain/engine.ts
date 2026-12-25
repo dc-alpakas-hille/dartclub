@@ -5,7 +5,7 @@
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
+  AtcCfg, AtcSummary, AtwCfg, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
 } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
@@ -219,7 +219,13 @@ export function criVisit(g: Game, darts: Dart[]): Visit {
   return { seq: nextSeq(g), playerId: pid, leg: 0, score: marks, darts: [...darts], dartsThrown: 3, doubleDarts: 0, bust: false, finish: false };
 }
 
-// ======================================================================= Around the Clock / Bob's 27
+// ======================================================================= Around the Clock / Around the World / Bob's 27
+
+/** Spiele, in denen Treffer von Feld zu Feld weiterführen */
+export const isAround = (g: Game) => g.type === 'atc' || g.type === 'atw';
+/** Nötige Treffer je Feld */
+export const hitNeed = (g: Game) => (g.type === 'atw' ? (g.cfg as AtwCfg).hits : 1);
+const hitTotal = (g: Game) => AT.length * hitNeed(g);
 
 export interface HitPlayer { i: number; score: number; hits: number; darts: number; done: boolean; out: boolean }
 export interface HitState { players: Record<string, HitPlayer>; turn: number; winner: string | null; over: boolean }
@@ -232,9 +238,9 @@ export function hitState(g: Game): HitState {
   for (const v of g.visits) {
     const P = players[v.playerId];
     P.darts += v.dartsThrown;
-    if (g.type === 'atc') {
-      const k = Math.min(v.score, AT.length - P.i);
-      P.hits += k; P.i += k;
+    if (isAround(g)) {
+      P.hits += Math.min(v.score, hitTotal(g) - P.hits);
+      P.i = Math.floor(P.hits / hitNeed(g));
       if (P.i >= AT.length) P.done = true;
     } else {
       const val = AT[P.i] === 25 ? 50 : AT[P.i] * 2;
@@ -250,11 +256,17 @@ export function hitState(g: Game): HitState {
   const over = g.pids.every(fin);
   let winner: string | null = null;
   if (over) {
-    winner = g.type === 'atc'
+    winner = isAround(g)
       ? [...g.pids].sort((a, b) => players[a].darts - players[b].darts)[0]
       : [...g.pids].sort((a, b) => Math.max(0, players[b].score) - Math.max(0, players[a].score))[0];
   }
   return { players, turn, winner, over };
+}
+
+/** Stand des Werfers nach n weiteren Treffern: Zielfeld, Treffer auf diesem Feld, alles geschafft? */
+export function aroundAt(g: Game, n = 0): { i: number; got: number; done: boolean } {
+  const need = hitNeed(g), hits = hitState(g).players[currentPlayer(g)].hits + n, done = hits >= hitTotal(g);
+  return done ? { i: AT.length - 1, got: need, done } : { i: Math.floor(hits / need), got: hits % need, done };
 }
 
 /** Zielfeld als Dart-Notation, z. B. 'D5' oder 'S25' */
@@ -272,8 +284,8 @@ export function hitVisit(g: Game, input: number | Dart[]): Visit {
   const darts = Array.isArray(input) ? input : undefined;
   let hits = Array.isArray(input) ? input.filter(d => d !== 'M').length : input;
   let thrown = 3;
-  if (g.type === 'atc') {
-    const left = AT.length - P.i;
+  if (isAround(g)) {
+    const left = hitTotal(g) - P.hits;
     hits = Math.min(hits, left);
     if (darts && hits === left) { let c = 0; thrown = darts.findIndex(d => d !== 'M' && ++c === left) + 1; }
   }
@@ -442,7 +454,7 @@ export function summarize(g: Game): Record<string, Summary> {
     }));
   }
   const s = hitState(g);
-  if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0 } satisfies AtcSummary]));
+  if (isAround(g)) return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0, ...(g.type === 'atw' ? { need: hitNeed(g) } : {}) } satisfies AtcSummary]));
   return Object.fromEntries(g.pids.map(p => [p, { score: Math.max(0, s.players[p].score), hits: s.players[p].hits, darts: s.players[p].darts, out: s.players[p].out ? 1 : 0 } satisfies BobSummary]));
 }
 
