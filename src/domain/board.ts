@@ -112,3 +112,21 @@ export function boardVisit(g: Game, darts: Dart[]): Visit {
   }
   throw new Error('Unbekanntes Spiel');
 }
+
+/**
+ * Ansage nach der Aufnahme: Punkte bzw. 'bust', null = nichts ansagen.
+ * Nur wo Punkte geworfen werden, also nicht bei Cricket, Around the Clock und Bob's 27.
+ */
+export function visitCall(g: Game, v: Visit): string | null {
+  if (!v.dartsThrown || !(g.type === 'x01' || isCo(g) || g.type === 'hs' || (g.type === 'c80' && v.darts))) return null;
+  return v.bust ? 'bust' : v.score >= 0 && v.score <= 180 ? String(v.score) : null;
+}
+
+/** Ansage schon mit dem letzten Dart, bevor gezogen wird: sobald drei gelesene Darts stecken oder die Aufnahme vorher endet */
+export function turnCall(g: Game, t: BoardTurn): string | null {
+  const d = turnDarts(t);
+  if (!d.length || t.entries.some(e => e.unread)) return null;
+  const x = g.type === 'x01' || isCo(g) || g.type === 'c80';
+  if (d.length < 3 && !(x && x01EvalDarts(g, d).state !== 'open')) return null;
+  return visitCall(g, boardVisit(g, d));
+}

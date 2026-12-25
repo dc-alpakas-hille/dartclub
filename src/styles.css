@@ -409,3 +409,17 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 }
 .bnote{padding:8px 12px;margin-bottom:8px;border-radius:10px;border:1px solid var(--line);background:var(--as);font-size:14px}
 .binp{display:flex;flex-direction:column;min-height:0;min-width:0}.binp>.inp{flex:1}
+
+.bnote button{min-height:36px;margin:4px 6px 0 0;padding:0 12px}.bopt{margin-top:8px}
+/* Kamerabild vom Board: drei nebeneinander, angetippt eine groß; beim Korrigieren wird der Platz für die Felder gebraucht */
+board-cams{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+board-cams.one{grid-template-columns:minmax(0,1fr)}
+board-cams button{padding:0;min-height:0;overflow:hidden;border-radius:10px;background:#0e0e0e;aspect-ratio:16/9}
+board-cams.one button{max-height:36vh;width:100%}
+board-cams img{display:block;width:100%;height:100%;object-fit:cover}
+board-cams .off,board-cams [hidden]{display:none}
+.binp:has(.edit) board-cams{display:none}
+@media (orientation:landscape) and (min-width:820px) and (min-height:480px){
+  .ingame .binp:has(.one) .bvis button{min-height:clamp(56px,12vh,200px);font-size:clamp(32px,8vh,80px)}
+  .ingame .binp:has(.one) .bhint{display:none}
+}
