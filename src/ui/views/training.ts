@@ -17,6 +17,8 @@ const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.
 import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
 import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, startDetection, starting, type BoardOpts } from '../../data/board';
 import { say, warmVoice } from '../../lib/voice';
+import { ALIGN_NAMES, ALIGN_TO, homography, type Pt } from '../../domain/homography';
+import { getAlign, setAlign } from '../boardlive';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -213,13 +215,35 @@ function reread(g: Game) {
   resetDetection();
 }
 
-/** Board von vorne wie in OpenDarts: Foto des leeren Boards, darauf die Einstiche der laufenden Aufnahme */
+/** Board von vorne: Live-Bild einer Kamera, entzerrt. Solange es nicht eingerichtet ist, das Foto aus OpenDarts mit den Einstichen. */
 function boardView() {
-  if (!boardOpts.view || !board.photo) return nothing;
+  if (!boardOpts.view) return nothing;
+  const al = getAlign(), t = T();
+  const setup = html`<button class="lnk" @click=${() => { t.align = { cam: al?.cam ?? 0, pts: [] }; rerender(); }}>${al ? 'Live-Bild neu ausrichten' : '📷 Live-Bild einrichten'}</button>`;
+  if (al) return html`<div class="bview"><board-live cam=${al.cam} pts=${JSON.stringify(al.pts)}></board-live>${setup}</div>`;
   const spots = board.spots.filter(s => s.visit === board.last?.visit);
-  return html`<svg class="bview" viewBox="-228 -228 456 456" role="img" aria-label="Board von vorne">
+  return html`<div class="bview">${board.photo ? html`<svg viewBox="-228 -228 456 456" role="img" aria-label="Board von vorne">
     <clipPath id="bclip"><circle r="227"/></clipPath><image href=${board.photo} x="-235" y="-235" width="470" height="470" clip-path="url(#bclip)"/>
-    ${spots.map(s => svg`<g transform=${`translate(${s.x} ${-s.y})`}><circle class="halo" r="13"/><circle class="tip" r="4"/><text x="17" y="-9">${s.i + 1}</text></g>`)}</svg>`;
+    ${spots.map(s => svg`<g transform=${`translate(${s.x} ${-s.y})`}><circle class="halo" r="13"/><circle class="tip" r="4"/><text x="17" y="-9">${s.i + 1}</text></g>`)}</svg>` : nothing}${setup}</div>`;
+}
+
+/** Live-Bild ausrichten: vier Felder antippen, daraus ergibt sich die Ansicht von vorne */
+function alignView(al: { cam: number; pts: Pt[] }) {
+  const t = T(), n = al.pts.length;
+  const close = () => { t.align = null; rerender(); };
+  const tap = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    al.pts.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+    if (al.pts.length < 4) return rerender();
+    if (homography(al.pts, ALIGN_TO)) { setAlign({ ...al }); toast('Live-Bild eingerichtet'); return close(); }
+    al.pts = []; toast('Das passt nicht zusammen, bitte noch einmal von vorn'); rerender();
+  };
+  return html`<div class="card balign"><h3>Tippe im Bild auf die Mitte vom Doppelfeld ${ALIGN_NAMES[n]}</h3>
+    <p class="mut small">Nacheinander Doppel 20, 6, 3 und 11, also der schmale äußere Ring. Nimm die Kamera, die das Board am besten zeigt.</p>
+    <div class="rs">${[0, 1, 2].map(i => html`<button class=${al.cam === i ? 'pri' : ''} @click=${() => { al.cam = i; al.pts = []; rerender(); }}>Kamera ${i + 1}</button>`)}
+      <button ?disabled=${!n} @click=${() => { al.pts.pop(); rerender(); }}>↶ Punkt zurück</button>
+      ${getAlign() ? html`<button @click=${() => { setAlign(null); close(); }}>Foto statt Live-Bild</button>` : nothing}<button @click=${close}>Abbrechen</button></div>
+    <div class="bpick" @click=${tap}><board-live cam=${al.cam}></board-live>${al.pts.map((p, i) => html`<i style="left:${p[0] * 100}%;top:${p[1] * 100}%">${ALIGN_NAMES[i]}</i>`)}</div></div>`;
 }
 
 const OPT: [keyof BoardOpts, string][] = [['auto', '▶ Beim Spielstart starten'], ['view', '📷 Board von vorne'], ['voice', '🔊 Punkte ansagen']];
@@ -277,7 +301,7 @@ function prepCfg(type: GameType, cfg: any) {
 export function startGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true, names?: Record<string, string>) {
   U.result = null; T().inp = '';
   const g = newGame(type, cfg, pids, tournament, stats, names);
-  T().fix = null;
+  T().fix = null; T().align = null;
   // Darts, die beim Start noch im Board stecken, gehören nicht zum neuen Spiel
   if (!tournament && board.last?.darts.length) g.board = { ...newTurn(), done: board.last.visit };
   setCur(g);
@@ -573,6 +597,7 @@ function gameView(g: Game) {
       inp = html`<div class="binp">${inp}${boardView()}</div>`;
     } else if (!isBot(cp)) inp = html`<div class="binp">${boardNote()}${inp}</div>`;
   }
+  if (!RO && t.align && boardActive(g)) return html`${bar}${alignView(t.align)}`;   // Würfe zählen im Hintergrund weiter
   // 1 gegen 1 bei X01: großes Scoreboard (Tablet quer, Bildschirmspiegelung)
   return html`${bar}<div class="gm ${g.type === 'x01' && g.pids.length === 2 ? 'duo' : ''}">${sb}${inp}</div>`;
 }
