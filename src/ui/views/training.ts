@@ -1,5 +1,5 @@
 import { BOT_LEVELS, botAvg, botId, botVisit, isBot } from '../../domain/bot';
-import { html, nothing, type TemplateResult } from 'lit-html';
+import { html, nothing, svg, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
@@ -14,10 +14,9 @@ import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
-import { adopt, applyState, boardVisit, closeTurn, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
-import { BOARD_UI, autoStart, board, boardOpts, canStart, setBoard, setBoardOpt, startDetection, starting, type BoardOpts } from '../../data/board';
+import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
+import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, startDetection, starting, type BoardOpts } from '../../data/board';
 import { say, warmVoice } from '../../lib/voice';
-import '../boardcam';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -196,10 +195,37 @@ const boardNote = () => {
     ${board.link === 'connecting' ? nothing : html`<a href=${BOARD_UI} target="_blank" rel="noopener">OpenDarts öffnen</a>`}</div>`;
 };
 
-const OPT: [keyof BoardOpts, string][] = [['auto', '▶ Automatisch starten'], ['cam', '📷 Kamerabild'], ['voice', '🔊 Punkte ansagen']];
+/**
+ * OpenDarts prüft beim Start nicht, ob das Board leer ist. Steckt noch ein Dart, erkennt es danach das Ziehen nicht
+ * und verschluckt Aufnahmen. Deshalb nie ohne Rückfrage starten.
+ */
+async function askStart() {
+  if (!canStart()) return;
+  if (await choose('Ist das Board leer?', 'Zieh alle Darts, bevor die Erkennung startet. Sonst werden Würfe nicht gezählt.', [
+    { v: 'y', l: 'Board ist leer: starten', cls: 'pri' }, { v: 'n', l: 'Ohne Erkennung spielen' }]) === 'y') startDetection();
+}
+
+/** Ziehen nicht erkannt: volle Aufnahme buchen, sonst die erkannten Darts zum Ergänzen stehen lassen, dann neu einlesen */
+function reread(g: Game) {
+  const t = g.board!;
+  if (t.entries.length >= 3 && !t.entries.some(e => e.unread)) commitBoard(g);
+  else { detach(t); if (t.entries.length) toast('Fehlende Darts mit + nachtragen'); persist(g); }
+  resetDetection();
+}
+
+/** Board von vorne wie in OpenDarts: Foto des leeren Boards, darauf die Einstiche der laufenden Aufnahme */
+function boardView() {
+  if (!boardOpts.view || !board.photo) return nothing;
+  const spots = board.spots.filter(s => s.visit === board.last?.visit);
+  return html`<svg class="bview" viewBox="-228 -228 456 456" role="img" aria-label="Board von vorne">
+    <clipPath id="bclip"><circle r="227"/></clipPath><image href=${board.photo} x="-235" y="-235" width="470" height="470" clip-path="url(#bclip)"/>
+    ${spots.map(s => svg`<g transform=${`translate(${s.x} ${-s.y})`}><circle class="halo" r="13"/><circle class="tip" r="4"/><text x="17" y="-9">${s.i + 1}</text></g>`)}</svg>`;
+}
+
+const OPT: [keyof BoardOpts, string][] = [['auto', '▶ Beim Spielstart starten'], ['view', '📷 Board von vorne'], ['voice', '🔊 Punkte ansagen']];
 const boardOptions = () => html`<div class="seg sel bopt">${OPT.map(([k, l]) => html`<button class=${boardOpts[k] ? 'on' : ''} aria-pressed=${boardOpts[k]}
     @click=${() => { setBoardOpt(k, !boardOpts[k]); if (k === 'voice' && boardOpts.voice) void say('180'); rerender(); }}>${l}</button>`)}</div>
-  <p class="mut small">${boardOpts.auto ? 'Beim Spielstart wird OpenDarts gestartet, falls es angehalten ist. Das Board muss dann leer sein.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
+  <p class="mut small">${boardOpts.auto ? 'Ist OpenDarts beim Spielstart angehalten, fragt die App kurz, ob das Board leer ist, und startet es.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
 
 function boardInput(g: Game) {
   const t = T(), cp = currentPlayer(g), turn = (g.board ??= newTurn());
@@ -215,7 +241,8 @@ function boardInput(g: Game) {
       title=${x ? 'Dart korrigieren' : 'Fehlenden Dart eintragen'} @click=${() => { t.fix = fix === i ? null : i; t.mod = 1; rerender(); }}>${x ? (x.unread ? '?' : dartLabel(x.d)) : i === n ? '+' : ''}</button>`; })}</div>
     <div class="adsum">${line}</div>
     ${fix !== null && fix !== undefined ? html`<div class="mut small">${fix < n ? `Dart ${fix + 1} korrigieren` : `Dart ${fix + 1} nachtragen`}</div>${dartsPad(g, put)}`
-      : html`<button class="wide bnext" @click=${() => commitBoard(g)}>Aufnahme jetzt übernehmen</button>
+      : html`<div class="bbtn"><button @click=${() => commitBoard(g)}>Aufnahme jetzt übernehmen</button>
+        <button title="Wenn das Ziehen nicht erkannt wurde oder Darts nicht zählen" @click=${() => reread(g)}>↻ Board ist leer: neu einlesen</button></div>
         <p class="bhint">Gezählt wird, sobald du die Darts ziehst. Falscher Dart? Antippen. Fehlende Darts zählen als daneben.</p>`}</div>`;
 }
 
@@ -254,7 +281,7 @@ export function startGame(type: GameType, cfg: any, pids: string[], tournament?:
   // Darts, die beim Start noch im Board stecken, gehören nicht zum neuen Spiel
   if (!tournament && board.last?.darts.length) g.board = { ...newTurn(), done: board.last.visit };
   setCur(g);
-  if (!tournament && board.on) { autoStart(); if (boardOpts.voice) void warmVoice(); }
+  if (!tournament && board.on) { if (boardOpts.auto) void askStart(); if (boardOpts.voice) void warmVoice(); }
 }
 
 /** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
@@ -541,10 +568,9 @@ function gameView(g: Game) {
   }
   // Board verbunden: gleiche Eingabe für alle Spielarten; sonst normale Eingabe mit Hinweis
   if (!RO && !g.tournament && board.on) {
-    // Kamerabild auch beim Computerwurf stehen lassen, sonst würde es jedes Mal neu verbinden
     if (boardActive(g)) {
       if (!isBot(cp)) { U.keyHandler = null; inp = boardInput(g); }
-      if (boardOpts.cam) inp = html`<div class="binp">${inp}<board-cams></board-cams></div>`;
+      inp = html`<div class="binp">${inp}${boardView()}</div>`;
     } else if (!isBot(cp)) inp = html`<div class="binp">${boardNote()}${inp}</div>`;
   }
   // 1 gegen 1 bei X01: großes Scoreboard (Tablet quer, Bildschirmspiegelung)

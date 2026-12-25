@@ -84,6 +84,12 @@ export function closeTurn(t: BoardTurn): void {
   t.done = t.visit ?? t.done; t.visit = null; t.entries = [];
 }
 
+/** Board wird neu eingelesen (Ziehen nicht erkannt): bisherige Darts bleiben als von Hand eingetragene stehen */
+export function detach(t: BoardTurn): void {
+  t.done = t.visit ?? t.done; t.visit = null;
+  t.entries.forEach(e => { delete e.i; });
+}
+
 /** ATC/Bob's 27: trifft der Dart das Feld, das gerade dran ist? Ergibt die Zieldarts der App ('M' = daneben). */
 export function asHits(g: Game, darts: Dart[]): Dart[] {
   const P = hitState(g).players[currentPlayer(g)];

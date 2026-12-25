@@ -400,7 +400,7 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .bvis button.in{background:var(--as);border:1px solid var(--ab);color:var(--a)}
 .bvis button.bad{border:2px solid var(--r);color:var(--r)}
 .bvis button.fix{box-shadow:0 0 0 3px var(--ab)}
-.bnext{margin-top:4px;width:100%}
+.bbtn{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:6px;margin-top:4px}.bbtn button{padding:0 8px;font-size:14px}
 .bhint{margin:8px 0 0;text-align:center;color:var(--mut);font-size:14px}
 @media (orientation:landscape) and (min-width:820px) and (min-height:480px){
   .ingame .inp .bvis button{min-height:clamp(80px,24vh,240px);font-size:clamp(40px,11vh,96px)}
@@ -411,15 +411,14 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .binp{display:flex;flex-direction:column;min-height:0;min-width:0}.binp>.inp{flex:1}
 
 .bnote button{min-height:36px;margin:4px 6px 0 0;padding:0 12px}.bopt{margin-top:8px}
-/* Kamerabild vom Board: drei nebeneinander, angetippt eine groß; beim Korrigieren wird der Platz für die Felder gebraucht */
-board-cams{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
-board-cams.one{grid-template-columns:minmax(0,1fr)}
-board-cams button{padding:0;min-height:0;overflow:hidden;border-radius:10px;background:#0e0e0e;aspect-ratio:16/9}
-board-cams.one button{max-height:36vh;width:100%}
-board-cams img{display:block;width:100%;height:100%;object-fit:cover}
-board-cams .off,board-cams [hidden]{display:none}
-.binp:has(.edit) board-cams{display:none}
+/* Board von vorne; beim Korrigieren wird der Platz für die Felder gebraucht */
+.bview{display:block;width:100%;max-height:60vh;margin-top:8px;min-height:0}
+.bview .halo{fill:none;stroke:#fff;stroke-width:5}.bview .tip{fill:#ffd400;stroke:#0e0e0e;stroke-width:1.5}
+.bview text{font:700 30px "Barlow Condensed","Arial Narrow",system-ui,sans-serif;fill:#fff;stroke:#0e0e0e;stroke-width:6px;paint-order:stroke}
+.binp:has(.edit) .bview{display:none}
 @media (orientation:landscape) and (min-width:820px) and (min-height:480px){
-  .ingame .binp:has(.one) .bvis button{min-height:clamp(56px,12vh,200px);font-size:clamp(32px,8vh,80px)}
-  .ingame .binp:has(.one) .bhint{display:none}
+  .ingame .binp:has(.bview) .inp:not(:has(.edit)){flex:none}
+  .ingame .binp:has(.bview) .bview{flex:1 1 0;max-height:none}
+  .ingame .binp:has(.bview) .bvis:not(.edit) button{min-height:clamp(56px,11vh,180px);font-size:clamp(32px,8vh,80px)}
+  .ingame .binp:has(.bview) .bhint{display:none}
 }
