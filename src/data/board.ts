@@ -51,7 +51,7 @@ export function resetDetection() {
 }
 
 // ---- Ansicht von vorne: Foto des leeren Boards, das OpenDarts nach dem Start und nach dem Ziehen neu berechnet.
-// Bewusst kein Live-Bild: ein Foto je Aufnahme belastet die Erkennung nicht.
+// Dient als Ansicht, solange das Live-Bild (src/ui/boardlive.ts) nicht eingerichtet ist.
 let photoTimer: ReturnType<typeof setTimeout> | undefined;
 function loadPhoto(delay: number, tries = 5) {
   clearTimeout(photoTimer);
