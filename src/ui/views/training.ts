@@ -549,7 +549,7 @@ function gameView(g: Game) {
   let sb: TemplateResult, inp: TemplateResult;
   if (g.type === 'x01') {
     const s = x01State(g), c = g.cfg as X01Cfg, la = x01LegAvgs(g);
-    const buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
+    const buf = liveDarts(g), live = buf.length ? x01EvalDarts(g, buf) : null;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
       const x = s.players[p], isCur = i === s.turn, rest = isCur && live && live.state !== 'bust' ? live.rest : x.rest;
       const left = isCur ? 3 - buf.length : 3, r0 = c.dout ? checkoutRoute(rest) : null, ro = r0 && r0.length <= left ? r0 : null;

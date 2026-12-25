@@ -219,11 +219,15 @@ describe('Highscore', () => {
 import { coState, liveDarts, x01VisitFromTotal as vt } from './engine';
 describe('121 / 170', () => {
   it('„Aufnahme gesamt“: Darts der laufenden Aufnahme ändern den angezeigten Rest nicht', () => {
-    for (const type of ['c121', 'c170'] as const) {
-      const g: Game = { id: 'g', type, cfg: { attempts: 10, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit', buf: ['T20', 'S20'] };
+    for (const type of ['x01', 'c121', 'c170'] as const) {
+      const g: Game = { id: 'g', type, cfg: type === 'x01' ? { start: 501, legs: 1, dout: true } : { attempts: 10, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit', buf: ['T20', 'S20'] };
       expect(liveDarts(g)).toEqual([]);
       expect(liveDarts({ ...g, inputMode: 'darts' })).toEqual(['T20', 'S20']);
     }
+    // Turnier und Computerwurf zählen weiter Dart für Dart herunter
+    const x: Game = { ...x01(['a', 'bot:60:1'], 501), buf: ['T20'] };
+    expect(liveDarts({ ...x, tournament: { id: 't', matchKey: 'k' } })).toEqual(['T20']);
+    expect(liveDarts({ ...x, visits: [vt(x, 60)] })).toEqual(['T20']);
   });
   it('121: Check erhöht, Fehlversuch fällt auf Safehouse-Basis zurück', () => {
     const g: Game = { id: 'c', type: 'c121', cfg: { attempts: 5, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
