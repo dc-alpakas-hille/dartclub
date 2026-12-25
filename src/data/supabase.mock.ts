@@ -127,11 +127,17 @@ const err = (message: string, code = 'P0001') => ({ data: null, error: { message
 const tokens = new Map<string, string>();
 
 // ------------------------------------------------------------------ Abfragen
-const PUBLIC_PLAYER = ['id', 'name', 'kind', 'is_admin', 'pin_must_change', 'guest_day', 'archived', 'hide_training', 'hide_autodarts'];
+const PUBLIC_PLAYER = ['id', 'name', 'kind', 'is_admin', 'pin_must_change', 'guest_day', 'archived', 'hide_training', 'hide_autodarts', 'owner', 'count_private'];
 // Sichtbarkeit wie die Regeln in 20261225000034_privacy.sql
 const hidden = (pid: string, k: 'hide_training' | 'hide_autodarts') => pid !== curPlayer()?.id && !!DB.players.find(p => p.id === pid)?.[k];
-const gameShared = (id: string) => DB.games.find(g => g.id === id)?.source === 'tournament' || DB.game_players.some(x => x.game_id === id && x.player_id === curPlayer()?.id);
-const rowVisible = (x: Row) => !hidden(x.player_id, 'hide_training') || gameShared(x.game_id);
+const gameShared = (id: string) => DB.games.some(g => g.id === id && (g.source === 'tournament' || (g.private_by && g.private_by === curPlayer()?.id))) || DB.game_players.some(x => x.game_id === id && x.player_id === curPlayer()?.id);
+// Eigene Spieler und private Spiele wie in 20261225000035_own_players.sql
+const rowVisible = (x: Row) => {
+  const p = DB.players.find(q => q.id === x.player_id);
+  if (p?.owner && p.owner !== curPlayer()?.id) return false;
+  if (gameShared(x.game_id)) return true;
+  return !hidden(x.player_id, 'hide_training') && (!DB.games.find(g => g.id === x.game_id)?.private_by || !!p?.count_private);
+};
 class Query implements PromiseLike<any> {
   private filters: ((r: Row) => boolean)[] = [];
   private ord: { col: string; asc: boolean } | null = null;
@@ -158,6 +164,7 @@ class Query implements PromiseLike<any> {
     if (this.op === 'select') {
       if (!isMember()) return ok([]);
       let rows = t.filter(r => this.filters.every(f => f(r)));
+      if (this.table === 'players') rows = rows.filter(r => !r.owner || r.owner === curPlayer()?.id);
       if (this.table === 'autodarts_games') rows = rows.filter(r => !hidden(r.player_id, 'hide_autodarts'));
       if (this.table === 'game_players' || this.table === 'visits') rows = rows.filter(rowVisible);
       if (this.table === 'games') rows = rows.filter(g => { const ps = DB.game_players.filter(x => x.game_id === g.id); return !ps.length || ps.some(rowVisible); });
@@ -166,7 +173,7 @@ class Query implements PromiseLike<any> {
       if (this.rng) rows = rows.slice(this.rng[0], this.rng[1] + 1);
       if (this.table === 'players') rows = rows.map(r => Object.fromEntries(PUBLIC_PLAYER.map(k => [k, r[k]])));
       if (this.table === 'games' && this.cols.includes('game_players'))
-        rows = rows.map(g => ({ ...g, game_players: DB.game_players.filter(x => x.game_id === g.id && rowVisible(x)) }));
+        rows = rows.map(g => ({ ...g, private: !!g.private_by, game_players: DB.game_players.filter(x => x.game_id === g.id && rowVisible(x)) }));
       return ok(rows);
     }
     const adminTables = ['teams', 'players', 'team_members', 'matches'];
@@ -199,6 +206,22 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   current_player: () => ok(curPlayer()?.id ?? null),
   verify_pin: a => ok(DB.players.find(p => p.id === a.p_player)?.pin === a.p_pin),
   set_pin: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet'); if (!/^\d{4,8}$/.test(a.p_new)) return err('PIN muss aus 4 bis 8 Ziffern bestehen'); p.pin = a.p_new; p.pin_must_change = false; return ok(null); },
+  own_player_save: a => {
+    const me = curPlayer(); if (!me) return err('nur mit eigener Anmeldung', '42501');
+    const p = DB.players.find(x => x.id === a.p_id);
+    if (p && p.owner !== me.id) return err('keine Berechtigung', '42501');
+    if (p) p.name = a.p_name;
+    else DB.players.push({ id: a.p_id, name: a.p_name, kind: 'gast', is_admin: false, pin: null, pin_must_change: false, guest_day: new Date().toISOString().slice(0, 10), archived: false, auth_user: null, owner: me.id });
+    return ok(null);
+  },
+  own_player_delete: a => {
+    if (!DB.players.some(p => p.id === a.p_id && p.owner && p.owner === curPlayer()?.id)) return err('keine Berechtigung', '42501');
+    DB.players = DB.players.filter(p => p.id !== a.p_id);
+    DB.game_players = DB.game_players.filter(x => x.player_id !== a.p_id); DB.visits = DB.visits.filter(x => x.player_id !== a.p_id);
+    DB.games = DB.games.filter(g => !g.private_by || DB.game_players.some(x => x.game_id === g.id));
+    return ok(null);
+  },
+  set_count_private: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet', '42501'); p.count_private = !!a.p_on; return ok(null); },
   set_privacy: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet', '42501'); p.hide_training = !!a.p_training; p.hide_autodarts = !!a.p_autodarts; return ok(null); },
   reset_pin: a => { if (!isAdmin()) return err('nur für Admins', '42501'); const p = DB.players.find(x => x.id === a.p_player)!; p.pin = '1234'; p.pin_must_change = true; return ok(null); },
   set_rsvp: a => {
@@ -262,7 +285,8 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   },
   live_end: a => { DB.live_games = (DB.live_games ?? []).filter(r => r.id !== a.p_id); return ok(null); },
   delete_game: a => {
-    if (!isAdmin()) return err('nur für Admins', '42501');
+    const own = DB.games.find(g => g.id === a.p_id)?.private_by;
+    if (own ? own !== curPlayer()?.id : !isAdmin()) return err('keine Berechtigung', '42501');
     DB.tournament_results = DB.tournament_results.filter(r => r.game_id !== a.p_id);
     DB.games = DB.games.filter(g => g.id !== a.p_id); DB.game_players = DB.game_players.filter(g => g.game_id !== a.p_id); DB.visits = DB.visits.filter(v => v.game_id !== a.p_id);
     return ok(null);
@@ -351,7 +375,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   save_game: ({ p }) => {
     if (!isMember()) return err('nicht angemeldet', '42501');
     if (DB.games.some(g => g.id === p.id)) return ok(null);
-    DB.games.push({ id: p.id, type: p.type, cfg: p.cfg, source: p.source, tournament_id: p.tournament_id, complete: p.complete, started_at: p.started_at, input_mode: p.input_mode, in_stats: p.in_stats !== false });
+    DB.games.push({ id: p.id, type: p.type, cfg: p.cfg, source: p.source, tournament_id: p.tournament_id, complete: p.complete, started_at: p.started_at, input_mode: p.input_mode, in_stats: p.in_stats !== false, private_by: p.players.map((x: any) => DB.players.find(q => q.id === x.player_id)?.owner).find(Boolean) ?? null });
     for (const x of p.players) DB.game_players.push({ game_id: p.id, ...x });
     for (const v of p.visits) DB.visits.push({ game_id: p.id, ...v });
     if (p.result && p.tournament_id) {

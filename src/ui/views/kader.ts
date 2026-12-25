@@ -1,9 +1,9 @@
 import { html, nothing } from 'lit-html';
 import {
-  S, active, pname, ruleCtx, team, convertGuest, createPlayer, isAdmin, mergePlayers, resetPin, setCaptain, setMember, updatePlayer, type Kind, type Player,
+  S, active, pname, ruleCtx, team, convertGuest, createPlayer, isAdmin, mergePlayers, resetPin, setCaptain, setMember, updatePlayer, me, ownPlayers, type Kind, type Player,
 } from '../../data/store';
 import { U, choose, confirm, rerender, toast } from '../core';
-import { addGuest } from '../players';
+import { addGuest, addOwn, editOwn } from '../players';
 import { mannschaftenSection } from './mannschaften';
 import { checkLineup, checkTeam, clubOrder, usage, type System } from '../../domain/rules';
 import { dShort, today } from '../../lib/util';
@@ -77,6 +77,10 @@ export function kaderView() {
       <p class="mut small">Ohne PIN. Ihre Statistik wird in der Nacht gelöscht, außer ein Admin übernimmt sie als Vereinsmitglied.</p>
       ${gst.length ? gst.map(p => row(p)) : html`<p class="mut small">Heute keine Gäste.</p>`}
       <div class="rs"><button @click=${async () => { await addGuest(); rerender(); }}>+ Gast hinzufügen</button></div></section>
+    ${me() ? html`<section class="card team"><div class="lg">Nur für dich sichtbar</div><h3>Eigene Spieler</h3>
+      <p class="mut small">Mitspieler von außerhalb des Vereins. Sie bleiben gespeichert, ihre Werte stehen unter Statistik → Eigene Spieler. Andere Mitglieder und Admins sehen sie nicht.</p>
+      ${ownPlayers().length ? ownPlayers().map(p => html`<div class="prow"><span>${p.name}</span><button @click=${() => editOwn(p)}>Bearbeiten</button></div>`) : html`<p class="mut small">Noch keine.</p>`}
+      <div class="rs"><button @click=${async () => { await addOwn(); rerender(); }}>+ Eigener Spieler</button></div></section>` : nothing}
     ${adm ? html`<section class="card"><h3 class="h3">Spieler anlegen</h3><div class="opt">
       <div><label for="nn">Name</label><input type="text" id="nn" .value=${o.name} @input=${(e: Event) => { o.name = (e.target as HTMLInputElement).value; }} placeholder="Vor- und Nachname" autocomplete="off"></div>
       <div><label>Art</label><div class="seg sel">${(['liga', 'mitglied'] as Kind[]).map(k => html`<button class=${o.kind === k ? 'on' : ''} @click=${() => { o.kind = k; rerender(); }}>${KIND[k]}</button>`)}</div></div>

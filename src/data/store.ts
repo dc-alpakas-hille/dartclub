@@ -16,14 +16,14 @@ import { invoke, sb } from './supabase';
 import { backoff, classify } from '../lib/net';
 
 export type Kind = 'liga' | 'mitglied' | 'gast';
-export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[]; /** blendet Trainings- bzw. Autodarts-Spiele für andere aus */ hideTraining?: boolean; hideAd?: boolean }
+export interface Player { id: string; name: string; kind: Kind; isAdmin: boolean; mustChange: boolean; guestDay: string | null; archived: boolean; teams: string[]; captainOf: string[]; /** blendet Trainings- bzw. Autodarts-Spiele für andere aus */ hideTraining?: boolean; hideAd?: boolean; /** eigener Spieler dieses Mitglieds (nicht im Verein, nur für das Mitglied sichtbar) */ owner?: string | null; /** Werte aus Spielen mit eigenen Spielern zählen in der normalen Statistik */ countPrivate?: boolean }
 export interface Team { id: string; name: string; league: string; need: number; sort: number; threek_event?: number | null; threek_org?: number | null; threek_participant?: number | null; threek_backend?: string | null; archived?: boolean }
 /** Frühere 3K-Saison einer Mannschaft (für das Archiv unter Ligen) */
 export interface Season { event_id: number; team_id: string | null; label: string; archived_at?: string }
 /** Vereinstermin für alle (Jahreshauptversammlung, Feier …) */
 export interface ClubEvent { id: string; title: string; startsAt: string; endsAt: string | null; location: string | null; details: string | null; rsvp: boolean }
 export interface Match { id: string; teamId: string; startsAt: string; home: boolean; opponent: string; venue: string | null; address: string | null; competition: string }
-export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
+export interface GameRow { id: string; type: GameType; date: string; source: 'training' | 'tournament'; tournamentId: string | null; complete: boolean; inStats: boolean; /** Spiel mit eigenen Spielern */ priv?: boolean; pl: Record<string, { summary: Summary; won: boolean }> }
 /** X01-Spiel aus Autodarts (vom Spieler selbst verbunden) */
 export interface AdGame { id: string; playerId: string; date: string; baseScore: number | null; opponent: string | null; kind: string | null; won: boolean | null; legs: string | null; summary: AdSide; opp: AdSide | null }
 /** Werte einer Seite in einem Autodarts-Spiel; Leg-Liste nur, wenn Autodarts sie liefert */
@@ -101,7 +101,9 @@ export const isDevice = () => !!S.who?.device;
 export const canManage = (teamId: string) => isAdmin() || !!me()?.captainOf?.includes(teamId);
 export const player = (id: string | null | undefined) => S.players.find(p => p.id === id);
 export const pname = (id: string | null | undefined) => (isBot(id) ? botName(id!) : player(id)?.name ?? '?');
-export const active = () => S.players.filter(p => !p.archived && (p.kind !== 'gast' || p.guestDay === today()));
+export const active = () => S.players.filter(p => !p.archived && !p.owner && (p.kind !== 'gast' || p.guestDay === today()));
+/** Eigene Spieler des angemeldeten Mitglieds (von außerhalb des Vereins); stehen bewusst nicht in active() */
+export const ownPlayers = () => (S.who?.player ? S.players.filter(p => p.owner === S.who!.player && !p.archived) : []);
 export const team = (id: string) => S.teams.find(t => t.id === id);
 
 // ------------------------------------------------------------------ Warteschlange
@@ -218,16 +220,16 @@ const localDate = (iso: string) => ymd(new Date(iso));
 
 async function loadPlayers() {
   const [players, members] = await Promise.all([
-    all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived,hide_training,hide_autodarts').order('name').range(a, b)),
+    all<any>((a, b) => sb.from('players').select('id,name,kind,is_admin,pin_must_change,guest_day,archived,hide_training,hide_autodarts,owner,count_private').order('name').range(a, b)),
     all<any>((a, b) => sb.from('team_members').select('team_id,player_id,captain').range(a, b)),
   ]);
-  const hid = () => S.players.filter(p => p.hideTraining || p.hideAd).map(p => `${p.id}${+!!p.hideTraining}${+!!p.hideAd}`).join();
+  const hid = () => S.players.filter(p => p.hideTraining || p.hideAd || p.countPrivate).map(p => `${p.id}${+!!p.hideTraining}${+!!p.hideAd}${+!!p.countPrivate}`).join();
   const before = hid();
   S.players = players.map(p => ({
     id: p.id, name: p.name, kind: p.kind, isAdmin: p.is_admin, mustChange: p.pin_must_change, guestDay: p.guest_day,
     archived: p.archived, teams: members.filter(m => m.player_id === p.id).map(m => m.team_id),
     captainOf: members.filter(m => m.player_id === p.id && m.captain).map(m => m.team_id),
-    hideTraining: !!p.hide_training, hideAd: !!p.hide_autodarts,
+    hideTraining: !!p.hide_training, hideAd: !!p.hide_autodarts, owner: p.owner ?? null, countPrivate: !!p.count_private,
   }));
   // Jemand hat Spiele aus- oder eingeblendet: Der Server liefert jetzt andere Spiele
   if (hid() !== before) refresh('games');
@@ -251,9 +253,9 @@ async function loadMatches() {
 }
 async function loadGames() {
   const rows = await all<any>((a, b) => sb.from('games')
-    .select('id,type,started_at,source,tournament_id,complete,in_stats,game_players(player_id,won,summary)').order('started_at').range(a, b));
+    .select('id,type,started_at,source,tournament_id,complete,in_stats,private,game_players(player_id,won,summary)').order('started_at').range(a, b));
   const fresh: GameRow[] = rows.map(g => ({
-    id: g.id, type: g.type, date: localDate(g.started_at), source: g.source, tournamentId: g.tournament_id, complete: g.complete, inStats: g.in_stats !== false,
+    id: g.id, type: g.type, date: localDate(g.started_at), source: g.source, tournamentId: g.tournament_id, complete: g.complete, inStats: g.in_stats !== false, priv: !!g.private,
     pl: Object.fromEntries(g.game_players.map((x: any) => [x.player_id, { summary: x.summary, won: x.won }])),
   }));
   // Lokal gespeicherte, noch nicht hochgeladene Spiele behalten
@@ -346,6 +348,10 @@ function reapplyPending() {
       if (o.fn === 'save_game' && a.p?.result && a.p.tournament_id) {
         const r = (S.results[a.p.tournament_id] ??= {}), k = a.p.match_key, cur = r[k];
         if (!cur || cur.la == null) r[k] = { key: k, ...a.p.result, board: cur?.board ?? null, gameId: a.p.id };
+      } else if (o.fn === 'own_player_save') {
+        const p = player(a.p_id);
+        if (p) p.name = a.p_name;
+        else S.players.push({ id: a.p_id, name: a.p_name, kind: 'gast', isAdmin: false, mustChange: false, guestDay: today(), archived: false, teams: [], captainOf: [], owner: S.who?.player ?? null });
       } else if (o.fn === 'set_rsvp') {
         const k = a.p_match + '|' + a.p_player; if (a.p_status) S.rsvps[k] = a.p_status; else delete S.rsvps[k];
       } else if (o.fn === 'set_lineup') {
@@ -461,7 +467,34 @@ export async function setPrivacy(hideTraining: boolean, hideAd: boolean) {
   emit();
 }
 /** Zählt ein App-Spiel in Vereinslisten (Rangliste, Setzliste)? Ausgeblendetes Training auf keinem Gerät, damit alle dieselbe Liste sehen */
-export const inClubLists = (pid: string, g: GameRow) => g.source === 'tournament' || !player(pid)?.hideTraining;
+export const inClubLists = (pid: string, g: GameRow) => inNormalStats(pid, g) && (g.source === 'tournament' || !player(pid)?.hideTraining);
+/** Spiele mit eigenen Spielern zählen in der normalen Statistik nur, wenn der Vereinsspieler das eingeschaltet hat */
+export const inNormalStats = (pid: string, g: GameRow) => !g.priv || !!player(pid)?.countPrivate;
+/** Eigene Werte aus Spielen mit eigenen Spielern in die normale Statistik übernehmen (gilt auch für alle bisherigen Spiele) */
+export async function setCountPrivate(on: boolean) {
+  await online(sb.rpc('set_count_private', { p_on: on }));
+  const m = me(); if (m) m.countPrivate = on;
+  emit();
+}
+/** Eigenen Spieler anlegen (dauerhaft, anders als ein Tagesgast) */
+export function createOwnPlayer(name: string): string {
+  const id = uuid();
+  S.players.push({ id, name, kind: 'gast', isAdmin: false, mustChange: false, guestDay: today(), archived: false, teams: [], captainOf: [], owner: S.who!.player });
+  queue({ kind: 'rpc', fn: 'own_player_save', args: { p_id: id, p_name: name } });
+  return id;
+}
+export function renameOwnPlayer(pid: string, name: string) {
+  const p = player(pid); if (p) p.name = name;
+  queue({ kind: 'rpc', fn: 'own_player_save', args: { p_id: pid, p_name: name } });
+}
+/** Eigenen Spieler mit seinen Werten endgültig löschen */
+export async function deleteOwnPlayer(pid: string) {
+  await online(sb.rpc('own_player_delete', { p_id: pid }));
+  S.players = S.players.filter(p => p.id !== pid);
+  for (const g of S.games) delete g.pl[pid];
+  S.games = S.games.filter(g => Object.keys(g.pl).length);
+  emit();
+}
 export const resetPin = (pid: string) => online(sb.rpc('reset_pin', { p_player: pid }));
 
 export function createGuest(name: string): string {
@@ -552,7 +585,7 @@ export function finishGame(g: Game, complete: boolean) {
     r[g.tournament.matchKey] = { key: g.tournament.matchKey, pa, pb, la, lb, board: null, gameId: g.id };
   }
   S.games.push({
-    id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete, inStats: g.stats !== false,
+    id: g.id, type: g.type, date: today(), source: payload.source as GameRow['source'], tournamentId: g.tournament?.id ?? null, complete, inStats: g.stats !== false, priv: pids.some(p => !!player(p)?.owner),
     pl: Object.fromEntries(pids.map(p => [p, { summary: sums[p], won: p === win }])),
   });
   queue({ kind: 'rpc', fn: 'save_game', args: { p: payload } });
@@ -586,7 +619,6 @@ export async function tourConfigure(id: string, cfg: TourCfg, entrants: string[]
   if (entrants) S.results[id] = {};
   emit();
 }
-/** Admin: ein App-Spiel endgültig löschen (verschwindet aus allen Statistiken) */
 /** Ein gespeichertes Spiel komplett laden (Aufnahmen), z. B. für die ausführliche Auswertung */
 export async function loadGameDetail(id: string): Promise<{ g: Game; minutes: number | null }> {
   const [gm, gp, vs] = await Promise.all([
@@ -610,6 +642,7 @@ export async function mergePlayers(from: string, into: string) {
   await online(sb.rpc('merge_players', { p_from: from, p_into: into }));
   await loadAll(); emit();
 }
+/** App-Spiel endgültig löschen: Admins, private Spiele nur, wer sie angelegt hat */
 export async function deleteGame(id: string) {
   await online(sb.rpc('delete_game', { p_id: id }));
   S.games = S.games.filter(g => g.id !== id);   // Turnierergebnisse kommen per Realtime neu
