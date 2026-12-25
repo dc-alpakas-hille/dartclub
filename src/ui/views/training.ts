@@ -14,6 +14,8 @@ import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
+import { adopt, applyState, boardVisit, closeTurn, newTurn, setEntry, shownDarts, type BoardState } from '../../domain/board';
+import { BOARD_UI, board, setBoard } from '../../data/board';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -56,6 +58,10 @@ function afterVisit(g: Game) {
 
 function push(g: Game, v: Visit) {
   g.visits.push(v); g.buf = [];
+  if (board.on && !g.tournament) {
+    closeTurn((g.board ??= newTurn()));
+    if (board.link !== 'ready') g.board.manual = true;
+  }
   if (g.type === 'x01') {
     if (v.finish) {
       const s = x01State(g);
@@ -73,6 +79,8 @@ function push(g: Game, v: Visit) {
   }
   afterVisit(g);
   if (S.cur === g && x01BullDue(g)) void bullOff(g);
+  // Schon während des Computerwurfs geworfene Darts jetzt übernehmen
+  if (S.cur === g && isBot(v.playerId) && board.last?.darts.length) onBoard(board.last);
 }
 
 /** 51 Darts je Spieler ohne Check: das Leg wird ausgebullt */
@@ -87,12 +95,15 @@ async function bullOff(g: Game) {
 /** Rückgängig: entfernt immer den zuletzt eingegebenen Dart bzw. die letzte Aufnahme */
 function undo(g: Game) {
   if (isBot(currentPlayer(g))) { if (botTimer) { clearTimeout(botTimer); botTimer = null; } g.buf = []; }
+  // Am Board: die laufende Aufnahme wird Dart für Dart korrigiert, eine gebuchte kommt vollständig zurück
+  const atBoard = boardActive(g);
+  if (atBoard && g.buf?.length) return toast('Zum Korrigieren den Dart antippen');
   if (g.buf?.length) { g.buf.pop(); return persist(g); }
   // Aufnahmen des Computers mit zurücknehmen, bis die letzte eigene Aufnahme weg ist
   while (g.visits.length && isBot(g.visits[g.visits.length - 1].playerId)) g.visits.pop();
   const v = g.visits.pop();
   if (!v) { toast('Nichts rückgängig zu machen'); return persist(g); }
-  if (v.darts && v.darts.length) g.buf = v.darts.slice(0, -1);
+  if (v.darts && v.darts.length) g.buf = atBoard ? [...v.darts] : v.darts.slice(0, -1);
   T().inp = '';
   persist(g);
 }
@@ -136,6 +147,55 @@ function addDart(g: Game, d: Dart) {
   else persist(g);
 }
 
+// ------------------------------------------------------------------ Board-Modus (Dart-Erkennung über OpenDarts)
+/** Darts kommen vom Board: nur im Training, nie im Turnier, und nur solange die Verbindung steht */
+const boardActive = (g: Game) => board.on && board.link === 'ready' && !g.tournament;
+const syncBuf = (g: Game) => { g.buf = shownDarts(g, g.board!); persist(g); };
+
+function commitBoard(g: Game) {
+  const v = boardVisit(g, g.board!.entries.map(e => e.d));
+  T().fix = null;
+  push(g, v);
+}
+
+/** Meldung vom Board (auch wenn gerade eine andere Seite offen ist) */
+export function onBoard(s: BoardState) {
+  const g = S.cur;
+  if (!g || g.tournament) return;
+  const cp = currentPlayer(g);
+  if (isBot(cp)) return;                           // Darts zählen erst, wenn wieder ein Mensch dran ist
+  adopt(g, (g.board ??= newTurn()));
+  const r = applyState(g.board, s);
+  if (r === 'end') commitBoard(g);
+  else if (r === 'changed') syncBuf(g);
+}
+
+const LINK: Record<string, string> = {
+  connecting: 'Board wird verbunden …', offline: 'Keine Verbindung zu OpenDarts. Läuft es auf diesem Rechner?',
+  paused: 'OpenDarts ist angehalten. Dort bei leerem Board auf „Start“ drücken.', camera: 'OpenDarts meldet ein Kameraproblem.',
+};
+/** Hinweis, wenn das Board eingeschaltet, aber nicht bereit ist: es geht mit der normalen Eingabe weiter */
+const boardNote = () => (!board.on || board.link === 'ready' ? nothing : html`<div class="bnote">${LINK[board.link] ?? ''}
+  ${board.link === 'connecting' ? nothing : html`<a href=${BOARD_UI} target="_blank" rel="noopener">OpenDarts öffnen</a>`}</div>`);
+
+function boardInput(g: Game) {
+  const t = T(), cp = currentPlayer(g), turn = (g.board ??= newTurn());
+  adopt(g, turn);
+  const E = turn.entries, n = E.length, fix = t.fix as number | null;
+  const x01 = g.type === 'x01' || isCo(g) || g.type === 'c80', e = x01 ? x01EvalDarts(g, E.map(x => x.d)) : null;
+  const sum = E.reduce((a, x) => a + dartValue(x.d), 0);
+  const line = E.some(x => x.unread) ? 'Dart nicht erkannt: bitte antippen' : !n ? 'Bereit, wirf!'
+    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : `Aufnahme ${sum}${e ? ` · Rest ${e.rest}` : ''}`;
+  const put = (d: Dart) => { setEntry(turn, fix!, d); t.fix = null; syncBuf(g); };
+  return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · 🎯 Board</div>
+    <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => { const x = E[i]; return html`<button class="${x ? 'in' : ''} ${x?.unread ? 'bad' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
+      title=${x ? 'Dart korrigieren' : 'Fehlenden Dart eintragen'} @click=${() => { t.fix = fix === i ? null : i; t.mod = 1; rerender(); }}>${x ? (x.unread ? '?' : dartLabel(x.d)) : i === n ? '+' : ''}</button>`; })}</div>
+    <div class="adsum">${line}</div>
+    ${fix !== null && fix !== undefined ? html`<div class="mut small">${fix < n ? `Dart ${fix + 1} korrigieren` : `Dart ${fix + 1} nachtragen`}</div>${dartsPad(g, put)}`
+      : html`<button class="wide bnext" @click=${() => commitBoard(g)}>Aufnahme jetzt übernehmen</button>
+        <p class="bhint">Gezählt wird, sobald du die Darts ziehst. Falscher Dart? Antippen. Fehlende Darts zählen als daneben.</p>`}</div>`;
+}
+
 /** Computer am Zug: nach kurzer Pause Dart für Dart werfen (sichtbar), dann die Aufnahme buchen */
 let botTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleBot(g: Game) {
@@ -166,7 +226,11 @@ function prepCfg(type: GameType, cfg: any) {
 }
 export function startGame(type: GameType, cfg: any, pids: string[], tournament?: Game['tournament'], stats = true, names?: Record<string, string>) {
   U.result = null; T().inp = '';
-  setCur(newGame(type, cfg, pids, tournament, stats, names));
+  const g = newGame(type, cfg, pids, tournament, stats, names);
+  T().fix = null;
+  // Darts, die beim Start noch im Board stecken, gehören nicht zum neuen Spiel
+  if (!tournament && board.last?.darts.length) g.board = { ...newTurn(), done: board.last.visit };
+  setCur(g);
 }
 
 /** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
@@ -232,6 +296,11 @@ function setupView() {
         <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt${t.gt === 'x01' ? ' (z. B. 60)' : ''}</button>
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln${t.gt === 'x01' ? ' (z. B. T20)' : ''}</button></div>
         <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
+      <div><label>Dart-Erkennung am Board</label><div class="seg sel">
+        <button class=${board.on ? '' : 'on'} @click=${() => { setBoard(false); rerender(); }}>Aus</button>
+        <button class=${board.on ? 'on' : ''} @click=${() => { setBoard(true); rerender(); }}>🎯 OpenDarts</button></div>
+        ${board.on ? board.link === 'ready' ? html`<p class="mut small">Board verbunden. Die Darts werden im Training automatisch eingetragen.</p>` : boardNote()
+          : html`<p class="mut small">Nur für den Rechner am Board, auf dem OpenDarts läuft. Gilt für dieses Gerät, Turniere bleiben unverändert.</p>`}</div>
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
@@ -259,9 +328,9 @@ const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
   return `${s.hits} Treffer · ${s.darts} Darts`;
 };
 
-function dartsPad(g: Game) {
+function dartsPad(g: Game, put: (d: Dart) => void = d => addDart(g, d)) {
   const t = T(), mod = t.mod as 1 | 2 | 3;
-  const tap = (n: number) => { const m = n === 25 && mod === 3 ? 2 : mod; t.mod = 1; addDart(g, n === 0 ? 'M' : ['', 'S', 'D', 'T'][m] + n); };
+  const tap = (n: number) => { const m = n === 25 && mod === 3 ? 2 : mod; t.mod = 1; put(n === 0 ? 'M' : ['', 'S', 'D', 'T'][m] + n); };
   return html`<div class="mods">${[[1, 'Single'], [2, 'Double'], [3, 'Triple']].map(([m, l]) =>
       html`<button class=${mod === m ? 'on' : ''} @click=${() => { t.mod = mod === m ? 1 : m; rerender(); }}>${l}</button>`)}</div>
     <div class="dgrid">${Array.from({ length: 20 }, (_, i) => i + 1).map(n => html`<button @click=${() => tap(n)}>${n}</button>`)}
@@ -363,7 +432,7 @@ function gameView(g: Game) {
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
   const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
     <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${g.type === 'hs' ? ` · ${(g.cfg as HsCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
-    ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' && g.type !== 'c80' ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
+    ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' && g.type !== 'c80' && !boardActive(g) ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
       ${g.visits.length === 0 && g.pids.length > 1 ? html`<button title="Wer anfängt, solange noch nicht geworfen wurde" @click=${() => swapStarter(g)}>⇄ Anwurf tauschen</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div>`}</div>`;
   let sb: TemplateResult, inp: TemplateResult;
@@ -371,7 +440,7 @@ function gameView(g: Game) {
     const s = x01State(g), c = g.cfg as X01Cfg, la = x01LegAvgs(g);
     const buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
-      const x = s.players[p], isCur = i === s.turn, rest = isCur && live ? live.rest : x.rest;
+      const x = s.players[p], isCur = i === s.turn, rest = isCur && live && live.state !== 'bust' ? live.rest : x.rest;
       const left = isCur ? 3 - buf.length : 3, r0 = c.dout ? checkoutRoute(rest) : null, ro = r0 && r0.length <= left ? r0 : null;
       return html`<div class="pc ${isCur ? 'cur' : ''}"><div class="nm"><span>${pname(p)}</span>${c.legs > 1 ? html`<span class="legsn" title="gewonnene Legs (${c.legs} zum Sieg)"><small>Legs</small><b>${x.legs}</b></span>` : nothing}</div>
         <div class="big">${rest}</div><div class="co">${ro ? ro.join(' · ') : ''}</div>
@@ -384,7 +453,7 @@ function gameView(g: Game) {
   } else if (isCo(g)) {
     const s = coState(g), buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
-      const x = s.players[p], isCur = i === s.turn, rest = isCur && live ? live.rest : x.rest;
+      const x = s.players[p], isCur = i === s.turn, rest = isCur && live && live.state !== 'bust' ? live.rest : x.rest;
       const left = isCur ? 3 * (3 - x.vis) - buf.length : 9 - 3 * x.vis, r0 = checkoutRoute(rest), ro = r0 && r0.length <= left ? r0 : null;
       const fin = x.att >= (g.cfg as CoCfg).attempts;
       return html`<div class="pc ${isCur ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>Ziel ${x.target}${g.type === 'c121' && x.base > 121 ? ' · Basis ' + x.base : ''}</span></div>
@@ -444,6 +513,11 @@ function gameView(g: Game) {
         <p class="mut small" style="text-align:center">Jeden Dart einzeln eintragen</p>`
       : html`<div class="hits">${[0, 1, 2, 3].map(n => html`<button @click=${() => push(g, hitVisit(g, n))}>${n}</button>`)}</div>
         <p class="mut small" style="text-align:center">Treffer in dieser Aufnahme${g.type === 'atc' ? ' (jeder Treffer rückt ein Feld weiter)' : ''}</p>`}</div>`;
+  }
+  // Board verbunden: gleiche Eingabe für alle Spielarten; sonst normale Eingabe mit Hinweis
+  if (!RO && !g.tournament && board.on && !isBot(cp)) {
+    if (boardActive(g)) { U.keyHandler = null; inp = boardInput(g); }
+    else inp = html`<div class="binp">${boardNote()}${inp}</div>`;
   }
   // 1 gegen 1 bei X01: großes Scoreboard (Tablet quer, Bildschirmspiegelung)
   return html`${bar}<div class="gm ${g.type === 'x01' && g.pids.length === 2 ? 'duo' : ''}">${sb}${inp}</div>`;

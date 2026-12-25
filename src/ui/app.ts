@@ -10,7 +10,8 @@ import { kontoView } from './views/konto';
 import { changePinView, loginView } from './views/login';
 import { afterStatRender, statistikView } from './views/statistik';
 import { termineView } from './views/termine';
-import { trainingView } from './views/training';
+import { trainingView, onBoard } from './views/training';
+import { startBoard } from '../data/board';
 import { turniereView } from './views/turniere';
 import { liveView } from './views/live';
 import { applyTheme } from './theme';
@@ -141,6 +142,7 @@ export async function start() {
   takeViewerLink();
   await restore();
   if (S.who && configured) { phase = 'app'; draw(); }   // sofort aus dem Gerätespeicher anzeigen
+  startBoard(onBoard, draw);
   await boot();
   void U;
 }
