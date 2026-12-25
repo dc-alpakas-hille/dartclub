@@ -79,6 +79,12 @@ export function x01Cur(g: Game): { pid: string; rest: number; leg: number; dout:
   return { pid, rest: s.players[pid].rest, leg: s.leg, dout: (g.cfg as X01Cfg).dout };
 }
 
+/**
+ * Darts der laufenden Aufnahme, die schon vom Rest abgezogen angezeigt werden. Bei 121/170 mit „Aufnahme gesamt“ keine:
+ * Der Rest ändert sich erst mit der gebuchten Aufnahme, auch wenn das Board jeden Dart einzeln meldet.
+ */
+export const liveDarts = (g: Game): Dart[] => (isCo(g) && g.inputMode === 'visit' ? [] : g.buf ?? []);
+
 /** 3-Dart-Average je Spieler und Leg (Index = Leg), überworfene Aufnahmen zählen mit 0 Punkten */
 export function x01LegAvgs(g: Game): Record<string, number[]> {
   const acc: Record<string, { p: number; d: number }[]> = Object.fromEntries(g.pids.map(p => [p, []]));

@@ -4,7 +4,7 @@ import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
   AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
-  DD_UNKNOWN, doubleRange, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
+  DD_UNKNOWN, doubleRange, liveDarts, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
@@ -271,7 +271,7 @@ function boardInput(g: Game) {
   const x01 = g.type === 'x01' || isCo(g) || g.type === 'c80', e = x01 ? x01EvalDarts(g, E.map(x => x.d)) : null;
   const sum = E.reduce((a, x) => a + dartValue(x.d), 0);
   const line = E.some(x => x.unread) ? 'Dart nicht erkannt: bitte antippen' : !n ? 'Bereit, wirf!'
-    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : `Aufnahme ${sum}${e ? ` · Rest ${e.rest}` : ''}`;
+    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : `Aufnahme ${sum}${e && liveDarts(g).length ? ` · Rest ${e.rest}` : ''}`;
   const put = (d: Dart) => { setEntry(turn, fix!, d); t.fix = null; syncBuf(g); };
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · 🎯 Board</div>
     <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => { const x = E[i]; return html`<button class="${x ? 'in' : ''} ${x?.unread ? 'bad' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
@@ -562,7 +562,7 @@ function gameView(g: Game) {
     })}</div>`;
     inp = RO ? (nothing as any) : x01Input(g);
   } else if (isCo(g)) {
-    const s = coState(g), buf = g.buf ?? [], live = buf.length ? x01EvalDarts(g, buf) : null;
+    const s = coState(g), buf = liveDarts(g), live = buf.length ? x01EvalDarts(g, buf) : null;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
       const x = s.players[p], isCur = i === s.turn, rest = isCur && live && live.state !== 'bust' ? live.rest : x.rest;
       const left = isCur ? 3 * (3 - x.vis) - buf.length : 9 - 3 * x.vis, r0 = checkoutRoute(rest), ro = r0 && r0.length <= left ? r0 : null;

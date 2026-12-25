@@ -216,8 +216,15 @@ describe('Highscore', () => {
   });
 });
 
-import { coState, x01VisitFromTotal as vt } from './engine';
+import { coState, liveDarts, x01VisitFromTotal as vt } from './engine';
 describe('121 / 170', () => {
+  it('„Aufnahme gesamt“: Darts der laufenden Aufnahme ändern den angezeigten Rest nicht', () => {
+    for (const type of ['c121', 'c170'] as const) {
+      const g: Game = { id: 'g', type, cfg: { attempts: 10, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit', buf: ['T20', 'S20'] };
+      expect(liveDarts(g)).toEqual([]);
+      expect(liveDarts({ ...g, inputMode: 'darts' })).toEqual(['T20', 'S20']);
+    }
+  });
   it('121: Check erhöht, Fehlversuch fällt auf Safehouse-Basis zurück', () => {
     const g: Game = { id: 'c', type: 'c121', cfg: { attempts: 5, safe: true }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
     g.visits.push(vt(g, 60)); g.visits.push(vt(g, 61, 3, 1));                  // 121 in 6 Darts
