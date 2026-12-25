@@ -4,7 +4,7 @@ Installierbare Web-App (PWA) für Android, iPhone/iPad, Mac und Windows.
 
 - **Termine:** Ligaspiele und Pokal, Zu- und Absagen je Mannschaft
 - **Kader:** Ligaspieler, Vereinsmitglieder ohne Liga, Gäste (nur für einen Tag)
-- **Training:** X01 (301–2001), Cricket, Around the Clock, Bob's 27, Highscore, 121, 170, Check80; Eingabe pro Aufnahme, Rest oder pro Dart
+- **Training:** X01 (301–2001), Cricket, Around the Clock, Around the World (1–5 Treffer je Feld), Bob's 27, Highscore, 121, 170, Check80; Eingabe pro Aufnahme, Rest oder pro Dart
 - **Turniere:** K.-o., Gruppen + K.-o., Jeder gegen jeden, Doppel; wöchentliches Trainingsturnier; Spielstatistik je Partie
 - **Live:** laufende Spiele auf allen Geräten, Zuschauer-Modus für Fernseher (6-stelliger Code)
 - **Sicherung:** nächtlich verschlüsselt, siehe [docs/BACKUP.md](docs/BACKUP.md)

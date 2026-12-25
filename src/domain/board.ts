@@ -1,4 +1,4 @@
-import { AT, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, hsVisit, isCo, x01EvalDarts, x01VisitFromDarts } from './engine';
+import { aroundAt, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, hsVisit, isAround, isCo, x01EvalDarts, x01VisitFromDarts } from './engine';
 import { parseDart } from './darts';
 import type { Dart, Game, Visit } from './types';
 
@@ -42,8 +42,8 @@ export function adopt(g: Game, t: BoardTurn): void {
   if (shownDarts(g, t).join() !== buf.join()) t.entries = buf.map(d => ({ d }));
 }
 
-/** Zwischenstand für die Spielanzeige (bei ATC/Bob's 27 als Treffer oder daneben) */
-export const shownDarts = (g: Game, t: BoardTurn): Dart[] => (g.type === 'atc' || g.type === 'bob' ? asHits(g, turnDarts(t)) : turnDarts(t));
+/** Zwischenstand für die Spielanzeige (bei Around the Clock/World und Bob's 27 als Treffer oder daneben) */
+export const shownDarts = (g: Game, t: BoardTurn): Dart[] => (isAround(g) || g.type === 'bob' ? asHits(g, turnDarts(t)) : turnDarts(t));
 
 /** Meldung vom Board übernehmen. 'end' = Darts gezogen, die Aufnahme ist fertig. */
 export function applyState(t: BoardTurn, s: BoardState): 'none' | 'changed' | 'end' {
@@ -90,16 +90,16 @@ export function detach(t: BoardTurn): void {
   t.entries.forEach(e => { delete e.i; });
 }
 
-/** ATC/Bob's 27: trifft der Dart das Feld, das gerade dran ist? Ergibt die Zieldarts der App ('M' = daneben). */
+/** Around the Clock/World, Bob's 27: trifft der Dart das Feld, das gerade dran ist? Ergibt die Zieldarts der App ('M' = daneben). */
 export function asHits(g: Game, darts: Dart[]): Dart[] {
-  const P = hitState(g).players[currentPlayer(g)];
-  let i = P.i;
+  let n = 0;
   return darts.map(d => {
-    if (i >= AT.length) return 'M';
-    const want = hitTargetDart(g, i), w = parseDart(want), p = parseDart(d);
+    const at = isAround(g) ? aroundAt(g, n) : { i: hitState(g).players[currentPlayer(g)].i, done: false };
+    if (at.done) return 'M';
+    const want = hitTargetDart(g, at.i), w = parseDart(want), p = parseDart(d);
     // „Ganzes Segment“: Einfach, Doppel und Triple zählen
     const hit = p.m > 0 && p.n === w.n && (want[0] === 'S' || p.m === w.m);
-    if (hit && g.type === 'atc') i++;
+    if (hit) n++;
     return hit ? want : 'M';
   });
 }
@@ -110,7 +110,7 @@ export function boardVisit(g: Game, darts: Dart[]): Visit {
   while (full.length < 3) full.push('M');
   if (g.type === 'cri') return criVisit(g, full);
   if (g.type === 'hs') return hsVisit(g, full);
-  if (g.type === 'atc' || g.type === 'bob') return hitVisit(g, asHits(g, full));
+  if (isAround(g) || g.type === 'bob') return hitVisit(g, asHits(g, full));
   if (g.type === 'x01' || isCo(g) || g.type === 'c80') {
     // Nach Check oder Überwerfen geworfene Darts zählen nicht mehr
     const e = x01EvalDarts(g, full);
@@ -121,7 +121,7 @@ export function boardVisit(g: Game, darts: Dart[]): Visit {
 
 /**
  * Ansage nach der Aufnahme: Punkte bzw. 'bust', null = nichts ansagen.
- * Nur wo Punkte geworfen werden, also nicht bei Cricket, Around the Clock und Bob's 27.
+ * Nur wo Punkte geworfen werden, also nicht bei Cricket, Around the Clock/World und Bob's 27.
  */
 export function visitCall(g: Game, v: Visit): string | null {
   if (!v.dartsThrown || !(g.type === 'x01' || isCo(g) || g.type === 'hs' || (g.type === 'c80' && v.darts))) return null;
