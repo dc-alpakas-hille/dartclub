@@ -127,7 +127,11 @@ const err = (message: string, code = 'P0001') => ({ data: null, error: { message
 const tokens = new Map<string, string>();
 
 // ------------------------------------------------------------------ Abfragen
-const PUBLIC_PLAYER = ['id', 'name', 'kind', 'is_admin', 'pin_must_change', 'guest_day', 'archived'];
+const PUBLIC_PLAYER = ['id', 'name', 'kind', 'is_admin', 'pin_must_change', 'guest_day', 'archived', 'hide_training', 'hide_autodarts'];
+// Sichtbarkeit wie die Regeln in 20261225000034_privacy.sql
+const hidden = (pid: string, k: 'hide_training' | 'hide_autodarts') => pid !== curPlayer()?.id && !!DB.players.find(p => p.id === pid)?.[k];
+const gameShared = (id: string) => DB.games.find(g => g.id === id)?.source === 'tournament' || DB.game_players.some(x => x.game_id === id && x.player_id === curPlayer()?.id);
+const rowVisible = (x: Row) => !hidden(x.player_id, 'hide_training') || gameShared(x.game_id);
 class Query implements PromiseLike<any> {
   private filters: ((r: Row) => boolean)[] = [];
   private ord: { col: string; asc: boolean } | null = null;
@@ -154,12 +158,15 @@ class Query implements PromiseLike<any> {
     if (this.op === 'select') {
       if (!isMember()) return ok([]);
       let rows = t.filter(r => this.filters.every(f => f(r)));
+      if (this.table === 'autodarts_games') rows = rows.filter(r => !hidden(r.player_id, 'hide_autodarts'));
+      if (this.table === 'game_players' || this.table === 'visits') rows = rows.filter(rowVisible);
+      if (this.table === 'games') rows = rows.filter(g => { const ps = DB.game_players.filter(x => x.game_id === g.id); return !ps.length || ps.some(rowVisible); });
       if (this.table === 'tournaments') rows = rows.filter(r => !r.deleted || this.filters.length);
       if (this.ord) { const { col, asc } = this.ord; rows = [...rows].sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (asc ? 1 : -1)); }
       if (this.rng) rows = rows.slice(this.rng[0], this.rng[1] + 1);
       if (this.table === 'players') rows = rows.map(r => Object.fromEntries(PUBLIC_PLAYER.map(k => [k, r[k]])));
       if (this.table === 'games' && this.cols.includes('game_players'))
-        rows = rows.map(g => ({ ...g, game_players: DB.game_players.filter(x => x.game_id === g.id) }));
+        rows = rows.map(g => ({ ...g, game_players: DB.game_players.filter(x => x.game_id === g.id && rowVisible(x)) }));
       return ok(rows);
     }
     const adminTables = ['teams', 'players', 'team_members', 'matches'];
@@ -192,6 +199,7 @@ const RPC: Record<string, (a: any) => { data: unknown; error: any }> = {
   current_player: () => ok(curPlayer()?.id ?? null),
   verify_pin: a => ok(DB.players.find(p => p.id === a.p_player)?.pin === a.p_pin),
   set_pin: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet'); if (!/^\d{4,8}$/.test(a.p_new)) return err('PIN muss aus 4 bis 8 Ziffern bestehen'); p.pin = a.p_new; p.pin_must_change = false; return ok(null); },
+  set_privacy: a => { const p = curPlayer(); if (!p) return err('nicht angemeldet', '42501'); p.hide_training = !!a.p_training; p.hide_autodarts = !!a.p_autodarts; return ok(null); },
   reset_pin: a => { if (!isAdmin()) return err('nur für Admins', '42501'); const p = DB.players.find(x => x.id === a.p_player)!; p.pin = '1234'; p.pin_must_change = true; return ok(null); },
   set_rsvp: a => {
     const self = curPlayer()?.id === a.p_player;

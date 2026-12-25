@@ -4,7 +4,7 @@ import {
   type TMatch, type TourCfg, type Tournament,
 } from '../../domain/tournament';
 import { avg3, type Rec } from '../../domain/stats';
-import {
+import { inClubLists,
   S, active, callBoard, createTournament, deleteTournament, isAdmin, me, pname, setResult, tourAddEntrant, tourConfigure, tourGroups, tourRegister, tourRoster,
 } from '../../data/store';
 import { WD, addDays, dShort, fmt, parseYmd, today, uuid } from '../../lib/util';
@@ -20,7 +20,7 @@ const yr = (s: string) => dShort(s) + parseYmd(s).getFullYear();
 
 function avg90(pid: string) {
   const from = addDays(today(), -90);
-  const l: Rec[] = S.games.filter(g => g.type === 'x01' && g.inStats && g.pl[pid] && g.date >= from).map(g => ({ date: g.date, type: 'x01', source: 'train', s: g.pl[pid].summary, y: 0 }));
+  const l: Rec[] = S.games.filter(g => g.type === 'x01' && g.inStats && g.pl[pid] && g.date >= from && inClubLists(pid, g)).map(g => ({ date: g.date, type: 'x01', source: 'train', s: g.pl[pid].summary, y: 0 }));
   const a = avg3(l);
   return Number.isFinite(a) ? a : 0;
 }

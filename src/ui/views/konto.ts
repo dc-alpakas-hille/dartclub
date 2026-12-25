@@ -1,6 +1,6 @@
 import { html, nothing } from 'lit-html';
 import { logout, registerDevice } from '../../data/auth';
-import { S, autodarts, flush, isAdmin, isDevice, me, rememberAutodarts, retryFailed, setPin, viewerCode, viewerToken, type AdStatus } from '../../data/store';
+import { S, autodarts, flush, isAdmin, isDevice, me, rememberAutodarts, retryFailed, setPin, setPrivacy, viewerCode, viewerToken, type AdStatus } from '../../data/store';
 import { choose, confirm, pinPad, prompt, rerender, toast } from '../core';
 import { inputMode, setInputMode } from './training';
 import { setTheme, theme, type Theme } from '../theme';
@@ -34,6 +34,7 @@ export function kontoView(onSessionChange: () => void) {
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln (T20)</button></div>
         <p class="mut small">Gilt für dieses Gerät. Im Spiel lässt sich jederzeit umschalten.</p></div>
       ${m ? html`<div><button @click=${changePin}>PIN ändern</button></div>` : nothing}
+      ${m ? privacyPanel() : nothing}
       ${m ? autodartsPanel() : nothing}
       ${isAdmin() ? html`<div><button @click=${device}>Dieses Gerät als Vereinsgerät einrichten</button></div>` : nothing}
       ${isAdmin() ? viewerPanel() : nothing}
@@ -43,6 +44,22 @@ export function kontoView(onSessionChange: () => void) {
         <button class="lnk" @click=${() => { retryFailed(); toast('Wird nochmal gesendet'); }}>Nochmal senden</button></div>` : nothing}
       <div><button class="dang" @click=${out}>Abmelden</button></div></section>
     <p class="mut small">Dart-Vereins-App · Version ${__APP_VERSION__}</p>`;
+}
+
+/** Wer sieht meine Spiele? Trainings- und Autodarts-Spiele lassen sich für andere ausblenden */
+let privBusy = false;
+function privacyPanel() {
+  const m = me()!, tr = !m.hideTraining, ad = !m.hideAd;
+  const save = async (showTr: boolean, showAd: boolean) => {
+    if (privBusy) return;
+    privBusy = true; rerender();
+    try { await setPrivacy(!showTr, !showAd); toast('Gespeichert'); } catch (e) { toast((e as Error).message); }
+    finally { privBusy = false; rerender(); }
+  };
+  const tog = (on: boolean, l: string, f: () => void) => html`<button class="tog ${on ? 'on' : ''}" role="switch" aria-checked=${on} ?disabled=${privBusy} @click=${f}><i></i>${l}</button>`;
+  return html`<div><label>Für andere Mitglieder sichtbar</label>
+    <div class="ctl">${tog(tr, 'Meine Trainingsspiele', () => save(!tr, ad))}${tog(ad, 'Meine Autodarts-Spiele', () => save(tr, !ad))}</div>
+    <p class="mut small">Ausgeschaltet siehst nur du sie, auch Admins und Vereinsgeräte nicht. Gemeinsame Trainingsspiele sehen deine Mitspieler weiterhin. In Vereinsrangliste und Bestenliste zählen ausgeblendete Spiele nicht. Liga- und Turnierspiele sind immer für alle Mitglieder sichtbar.</p></div>`;
 }
 
 /** Admin: Zuschauer-Link für Fernseher/Bildschirme ohne Anmeldung */

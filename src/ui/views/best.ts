@@ -270,8 +270,8 @@ function legPage(g: LigaGame, i: number | null, title: string, pid: string, game
 }
 
 /** Spiele eines Spielers für die Auswertung (3K, auf Wunsch mit Autodarts) */
-function gamesOf(pid: string) {
-  const hasAd = (S.ad ?? []).some(a => a.playerId === pid);
+function gamesOf(pid: string, club = false) {
+  const hasAd = !(club && player(pid)?.hideAd) && (S.ad ?? []).some(a => a.playerId === pid);
   return [...(S.ligaGames ?? []).filter(g => g.players.includes(pid)), ...(hasAd && withAd() ? adGames(pid) : [])];
 }
 
@@ -282,7 +282,7 @@ const ov = () => (U.bestOv ??= { kind: 'einzel' as 'einzel' | 'doppel', sort: 'l
 function overview() {
   const q = ov();
   const rows = active().filter(p => p.kind !== 'gast').map(p => {
-    const list = rank(gamesOf(p.id).filter(g => g.kind === q.kind));
+    const list = rank(gamesOf(p.id, true).filter(g => g.kind === q.kind));
     return { p, n: list.length, game: list[0] as LigaGame | undefined, leg: topLeg(list) };
   }).filter(r => r.n);
   const val = (r: typeof rows[number]) => q.sort === 'leg' ? (r.leg?.d ?? Infinity) : q.sort === 'game' ? -(r.game ? avgOf(r.game.s) : -Infinity) : q.sort === 'n' ? -r.n : 0;
@@ -303,7 +303,7 @@ function overview() {
         <td class="r">${r.leg ? html`<button class="lnk" title="Zum Leg im Spiel" @click=${() => openLeg(r)}><b>${r.leg.d} Darts</b></button><span class="mut small sub">${who(r.leg.g, r.p.id)}${r.leg.g.id === r.game?.id ? ' · im besten Spiel' : ''}</span>` : '–'}</td>
         <td class="r">${r.game ? html`<button class="lnk" title="Zum Spiel" @click=${() => openGame(r)}><b>${n(avgOf(r.game.s))}</b></button><span class="mut small sub">${who(r.game, r.p.id)} · ${r.game.s.legsW}:${r.game.opp ? r.game.opp.legsW : lost(r.game.s)}</span>` : '–'}</td>
         <td class="r">${r.n}</td></tr>`)}</tbody></table></div>
-      <p class="mut small">Bestes Leg = wenigste Darts in einem gewonnenen Leg, bestes Spiel = höchster 3-Dart-Ø, jeweils getrennt ermittelt. Spaltenkopf antippen zum Sortieren, Werte antippen zum Spiel.${q.kind === 'doppel' ? ' Im Doppel zählt das Leg der Paarung für beide Spieler.' : ''}</p>`
+      <p class="mut small">Bestes Leg = wenigste Darts in einem gewonnenen Leg, bestes Spiel = höchster 3-Dart-Ø, jeweils getrennt ermittelt. Spaltenkopf antippen zum Sortieren, Werte antippen zum Spiel.${q.kind === 'doppel' ? ' Im Doppel zählt das Leg der Paarung für beide Spieler.' : ''}${withAd() && active().some(p => p.hideAd) ? ' Ausgeblendete Autodarts-Spiele zählen hier nicht mit.' : ''}</p>`
       : html`<p class="card">Noch keine ${q.kind === 'doppel' ? 'Doppel' : 'Einzel'} übernommen.</p>`}`;
 }
 
