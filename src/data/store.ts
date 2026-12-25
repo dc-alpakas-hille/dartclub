@@ -6,7 +6,7 @@
  * - Realtime hält Zusagen, Turnierergebnisse usw. zwischen Geräten aktuell.
  */
 import { del, get, set } from 'idb-keyval';
-import { summarize, winnerOf, legsOf } from '../domain/engine';
+import { upgradeGame, summarize, winnerOf, legsOf } from '../domain/engine';
 import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
 import type { Appearance, RuleCtx } from '../domain/rules';
 import { botName, isBot } from '../domain/bot';
@@ -397,7 +397,7 @@ export async function restore() {
   try {
     const [st, cur, ob, fl] = await Promise.all([get('state'), get('cur'), get('outbox'), get('failed')]);
     if (st) Object.assign(S, st);
-    if (cur) S.cur = cur;
+    if (cur) S.cur = upgradeGame(cur);
     if (ob) { outbox = ob; S.pending = outbox.length; }
     if (fl) { failed = fl; S.failed = failed.length; }
   } catch { /* Gerätespeicher nicht verfügbar */ }

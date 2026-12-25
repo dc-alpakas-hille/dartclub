@@ -19,16 +19,17 @@ const cell = (k: number, r0: number, r1: number) => {
 };
 const disc = (r: number) => `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`;
 
-/** Umriss des Bereichs, der gerade zählt. 'S…' = ganzes Feld (beim Bull samt äußerem Ring), grow = Abstand in mm nach außen */
-function area(d: Dart, R: Radii, grow = 0): string {
+/** Umriss des Bereichs, der gerade zählt. 'S…' = ganzes Feld (beim Bull samt äußerem Ring), only = nur Einfach, ohne Doppel und Triple, grow = Abstand in mm nach außen */
+function area(d: Dart, R: Radii, only: boolean, grow = 0): string {
   const { n, m } = parseDart(d);
-  if (n === 25) return disc((m === 1 ? R.outer : R.bull) + grow);
+  if (n === 25) return only ? disc(R.outer + grow) + disc(R.bull) : disc((m === 1 ? R.outer : R.bull) + grow);
   const k = ORDER.indexOf(n);
+  if (only) return cell(k, R.outer, R.t0) + cell(k, R.t1, R.d0);
   return m === 1 ? cell(k, R.outer, R.d1 + grow) : m === 2 ? cell(k, R.d0 - grow, R.d1 + grow) : cell(k, R.t0 - grow, R.t1 + grow);
 }
 
 /** Rahmen um das Zielfeld, etwas außerhalb, damit schmale Ringe und Darts darin sichtbar bleiben. Für Foto und Live-Bild (viewBox um die Bullmitte, in mm) */
-export const targetFrame = (d: Dart, R = REAL) => { const p = area(d, R, 3); return svg`<path class="tfr dark" d=${p}/><path class="tfr" d=${p}/>`; };
+export const targetFrame = (d: Dart, only = false, R = REAL) => { const p = area(d, R, only, 3); return svg`<path class="tfr dark" d=${p}/><path class="tfr" d=${p}/>`; };
 
 const FACE = ORDER.map((_, k) => {
   const odd = k % 2, single = odd ? 'li' : 'da', ring = odd ? 'gr' : 're';
@@ -36,10 +37,10 @@ const FACE = ORDER.map((_, k) => {
 });
 
 /** Gezeichnetes Board mit umrahmtem Zielfeld, wenn es kein Kamerabild gibt */
-export function targetBoard(d: Dart) {
+export function targetBoard(d: Dart, only = false) {
   const { n } = parseDart(d);
   return html`<svg class="tboard" viewBox="-206 -206 412 412" role="img" aria-label="Zielfeld auf dem Board">
     <circle class="rim" r="205"/>${FACE}<circle class="gr" r=${DRAWN.outer}/><circle class="re" r=${DRAWN.bull}/>
     ${ORDER.map((x, k) => { const [tx, ty] = pt(188, k * 18).split(' '); return svg`<text class=${x === n ? 'on' : ''} x=${tx} y=${ty}>${x}</text>`; })}
-    <path class="tfill" d=${area(d, DRAWN)}/>${targetFrame(d, DRAWN)}</svg>`;
+    <path class="tfill" fill-rule="evenodd" d=${area(d, DRAWN, only)}/>${targetFrame(d, only, DRAWN)}</svg>`;
 }

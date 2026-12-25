@@ -106,9 +106,15 @@ describe('Board: Aufnahme buchen', () => {
     expect(asHits(game('atc', { v: 'D' }), ['D1', 'S2', 'D2'])).toEqual(['D1', 'M', 'D2']);
     expect(asHits(game('atc', { v: 'S' }), ['T1', 'D2', 'S9'])).toEqual(['S1', 'S2', 'M']);
   });
-  it('Around the World: Feld wechselt erst nach genug Treffern', () => {
-    expect(asHits(game('atw', { v: 'S', hits: 2 }), ['T1', 'S1', 'D2'])).toEqual(['S1', 'S1', 'S2']);
-    expect(asHits(game('atw', { v: 'D', hits: 2 }), ['D1', 'S1', 'D2'])).toEqual(['D1', 'M', 'M']);
+  it('Around the Clock: Feld wechselt erst nach genug Treffern', () => {
+    expect(asHits(game('atc', { v: 'S', hits: 2 }), ['T1', 'S1', 'D2'])).toEqual(['S1', 'S1', 'S2']);
+    expect(asHits(game('atc', { v: 'D', hits: 2 }), ['D1', 'S1', 'D2'])).toEqual(['D1', 'M', 'M']);
+  });
+  it('Around the Clock nur Single: Doppel, Triple und Bullseye zählen nicht', () => {
+    expect(asHits(game('atc', { v: 'E' }), ['T1', 'S1', 'D2'])).toEqual(['M', 'S1', 'M']);
+  });
+  it('Around the World: nur das Feld der Runde bringt Punkte', () => {
+    expect(boardVisit(game('atw', {}), ['T1', 'S20'])).toMatchObject({ score: 3, darts: ['T1', 'S20', 'M'] });
   });
   it("Bob's 27: alle drei Darts auf dasselbe Doppel", () => {
     expect(boardVisit(game('bob', {}), ['D1', 'D1', 'D2'])).toMatchObject({ score: 2 });

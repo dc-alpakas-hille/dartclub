@@ -9,9 +9,10 @@ export type Dart = string;
 /** bull51: nach 51 Darts je Spieler ohne Check wird das Leg ausgebullt */
 export interface X01Cfg { start: number; legs: number; dout: boolean; bull51?: boolean }
 export interface CriCfg { rounds: number }
-export interface AtcCfg { v: 'S' | 'D' | 'T' }
-/** Around the World: wie Around the Clock, aber jedes Feld muss hits-mal (1–5) getroffen werden */
-export interface AtwCfg extends AtcCfg { hits: number }
+/** S = ganzes Segment, E = nur Einfach (Single), D/T = nur Doppel/Triple; hits = nötige Treffer je Feld (1–5, fehlt bei älteren Spielen = 1) */
+export interface AtcCfg { v: 'S' | 'E' | 'D' | 'T'; hits?: number }
+/** Around the World: feste Regeln, je Feld (1–20, Bull) eine Aufnahme auf Punkte */
+export type AtwCfg = Record<string, never>;
 export type BobCfg = Record<string, never>;
 /** Highscore: feste Rundenzahl, höchste Gesamtpunktzahl gewinnt */
 export interface HsCfg { rounds: number }
@@ -65,8 +66,10 @@ export interface X01Summary {
   coH: number; coD: number; hi: number; best: number; legsW: number; legsP: number;
 }
 export interface CriSummary { marks: number; rounds: number; pts: number }
-/** need = nötige Treffer je Feld (nur Around the World) */
+/** need = nötige Treffer je Feld (fehlt bei älteren Spielen = 1) */
 export interface AtcSummary { hits: number; darts: number; fin: number; need?: number }
+/** Around the World: Punkte (Single 1, Doppel 2, Triple 3) aus rounds Runden */
+export interface AtwSummary { pts: number; darts: number; rounds: number }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
 /** n60 = 60–79, n80 = 80–99 Punkte (fehlen bei älteren Spielen → zählen als 0) */
@@ -78,4 +81,4 @@ export interface CoSummary { att: number; checks: number; darts: number; cDarts:
  * per = Versuche je Zahl: [Zahl, Versuche, 1 = gecheckt / 0 = offen geblieben] (ab Dez. 2026, ältere Spiele ohne)
  */
 export interface C80Summary { n: number; total: number; visits: number; darts: number; first: number; coD: number; per?: [number, number, 0 | 1][] }
-export type Summary = X01Summary | CriSummary | AtcSummary | BobSummary | HsSummary | CoSummary | C80Summary;
+export type Summary = X01Summary | CriSummary | AtcSummary | AtwSummary | BobSummary | HsSummary | CoSummary | C80Summary;

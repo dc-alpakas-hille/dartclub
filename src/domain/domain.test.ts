@@ -108,19 +108,38 @@ describe('Around the Clock und Bob\'s 27', () => {
     expect(hitState(g).players.a).toMatchObject({ done: true, darts: 23 });
     expect(winnerOf(g)).toBe('a');
   });
-  it('Around the World: jedes Feld mehrmals, überzählige Treffer gelten fürs nächste', () => {
-    const g: Game = { id: 'w', type: 'atw', cfg: { v: 'T', hits: 2 }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+  it('ATC mit Trefferzahl: jedes Feld mehrmals, überzählige Treffer gelten fürs nächste', () => {
+    const g: Game = { id: 'w', type: 'atc', cfg: { v: 'T', hits: 2 }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
     g.visits.push(hitVisit(g, 1));
-    expect(aroundAt(g)).toEqual({ i: 0, got: 1, done: false });
+    expect(atcAt(g)).toEqual({ i: 0, got: 1, done: false });
     g.visits.push(hitVisit(g, 2));                             // zweiter Treffer auf T1, erster auf T2
-    expect(aroundAt(g)).toEqual({ i: 1, got: 1, done: false });
+    expect(atcAt(g)).toEqual({ i: 1, got: 1, done: false });
     expect(hitTargetDart(g, 1)).toBe('T2');
     for (let i = 0; i < 12; i++) g.visits.push(hitVisit(g, 3));
     g.visits.push(hitVisit(g, 2));                             // 41 von 42 Treffern
-    expect(aroundAt(g)).toEqual({ i: 20, got: 1, done: false });
+    expect(atcAt(g)).toEqual({ i: 20, got: 1, done: false });
     g.visits.push(hitVisit(g, ['M', 'D25', 'M']));
     expect(hitState(g).over).toBe(true);
     expect(summarize(g).a).toEqual({ hits: 42, darts: 16 * 3 - 1, fin: 1, need: 2 });
+  });
+  it('Around the World: je Feld eine Aufnahme, Punkte 1/2/3', () => {
+    const g: Game = { id: 'w', type: 'atw', cfg: {}, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'visit' };
+    g.visits.push(atwVisit(g, ['T1', 'D1', 'T20']));           // 3 + 2, die 20 zählt nicht
+    expect(g.visits[0]).toMatchObject({ playerId: 'a', score: 5, target: 0 });
+    g.visits.push(atwVisit(g, 0));
+    expect(atwVisit(g, ['S1', 'S2', 'M'])).toMatchObject({ playerId: 'a', score: 1, target: 1 });   // weiter, auch ohne Treffer
+    for (let r = 1; r < 20; r++) { g.visits.push(atwVisit(g, 1)); g.visits.push(atwVisit(g, 1)); }
+    expect(() => atwVisit(g, 7)).toThrow();                    // Bull: höchstens 6
+    g.visits.push(atwVisit(g, ['D25', 'S25', 'M']));
+    expect(atwState(g).over).toBe(false);
+    g.visits.push(atwVisit(g, 6));
+    expect(atwState(g)).toMatchObject({ over: true, winner: 'a' });
+    expect(summarize(g).a).toEqual({ pts: 27, darts: 63, rounds: 21 });
+  });
+  it('Around the World nach alten Regeln läuft als Around the Clock weiter', () => {
+    const g = { id: 'w', type: 'atw', cfg: { v: 'S', hits: 3 }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' } as unknown as Game;
+    expect(upgradeGame(g).type).toBe('atc');
+    expect(upgradeGame({ ...g, cfg: {} }).type).toBe('atw');
   });
   it("Bob's 27: raus bei 0", () => {
     const g: Game = { id: 'b', type: 'bob', cfg: {}, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
@@ -219,7 +238,7 @@ describe('Check80', () => {
     expect(summarize(g).a).toMatchObject({ n: 2, total: 2, visits: 2, first: 2 });
   });
 });
-import { aroundAt, c80Visit } from './engine';
+import { atcAt, atwState, atwVisit, c80Visit, upgradeGame } from './engine';
 import { c80Numbers } from './stats';
 describe('Check80 ohne Punkteeingabe', () => {
   it('zählt Versuche je Zahl', () => {
