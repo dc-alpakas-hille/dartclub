@@ -433,6 +433,8 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
   .ingame .binp:has(.bview) .bhint{display:none}
 }
 
+.hits.five{grid-template-columns:repeat(5,minmax(0,1fr))}.hits.five button{min-height:60px}
+.hits.atw{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}.hits.atw button{font-size:26px;line-height:1.1}.hits.atw small{display:block;font:400 13px system-ui,sans-serif;color:var(--mut)}
 /* Around the Clock / Around the World: Zielfeld umrahmt, auf Foto, Live-Bild oder gezeichnetem Board */
 .tfr{fill:none;stroke:#19e3ff;stroke-width:5;stroke-linejoin:round}.tfr.dark{stroke:#0e0e0e;stroke-width:10}
 .tboard{display:block;width:100%;aspect-ratio:1}
