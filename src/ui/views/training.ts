@@ -14,8 +14,10 @@ import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
-import { adopt, applyState, boardVisit, closeTurn, newTurn, setEntry, shownDarts, type BoardState } from '../../domain/board';
-import { BOARD_UI, board, setBoard } from '../../data/board';
+import { adopt, applyState, boardVisit, closeTurn, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
+import { BOARD_UI, autoStart, board, boardOpts, canStart, setBoard, setBoardOpt, startDetection, starting, type BoardOpts } from '../../data/board';
+import { say, warmVoice } from '../../lib/voice';
+import '../boardcam';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest } from '../players';
@@ -57,6 +59,7 @@ function afterVisit(g: Game) {
 }
 
 function push(g: Game, v: Visit) {
+  announce(g, visitCall(g, v));
   g.visits.push(v); g.buf = [];
   if (board.on && !g.tournament) {
     closeTurn((g.board ??= newTurn()));
@@ -150,7 +153,7 @@ function addDart(g: Game, d: Dart) {
 // ------------------------------------------------------------------ Board-Modus (Dart-Erkennung über OpenDarts)
 /** Darts kommen vom Board: nur im Training, nie im Turnier, und nur solange die Verbindung steht */
 const boardActive = (g: Game) => board.on && board.link === 'ready' && !g.tournament;
-const syncBuf = (g: Game) => { g.buf = shownDarts(g, g.board!); persist(g); };
+const syncBuf = (g: Game) => { g.buf = shownDarts(g, g.board!); announce(g, turnCall(g, g.board!)); persist(g); };
 
 function commitBoard(g: Game) {
   const v = boardVisit(g, g.board!.entries.map(e => e.d));
@@ -170,13 +173,33 @@ export function onBoard(s: BoardState) {
   else if (r === 'changed') syncBuf(g);
 }
 
+/** Punkte ansagen, je Aufnahme nur einmal; nach einer Korrektur noch einmal mit dem richtigen Wert */
+let said: { g: Game['id']; n: number; call: string } | null = null;
+function announce(g: Game, call: string | null) {
+  if (call === null || !board.on || !boardOpts.voice || g.tournament) return;
+  if (said && said.g === g.id && said.n === g.visits.length && said.call === call) return;
+  said = { g: g.id, n: g.visits.length, call };
+  void say(call);
+}
+
 const LINK: Record<string, string> = {
   connecting: 'Board wird verbunden …', offline: 'Keine Verbindung zu OpenDarts. Läuft es auf diesem Rechner?',
-  paused: 'OpenDarts ist angehalten. Dort bei leerem Board auf „Start“ drücken.', camera: 'OpenDarts meldet ein Kameraproblem.',
+  paused: 'OpenDarts ist angehalten.', camera: 'OpenDarts meldet ein Kameraproblem.',
 };
 /** Hinweis, wenn das Board eingeschaltet, aber nicht bereit ist: es geht mit der normalen Eingabe weiter */
-const boardNote = () => (!board.on || board.link === 'ready' ? nothing : html`<div class="bnote">${LINK[board.link] ?? ''}
-  ${board.link === 'connecting' ? nothing : html`<a href=${BOARD_UI} target="_blank" rel="noopener">OpenDarts öffnen</a>`}</div>`);
+const boardNote = () => {
+  if (!board.on || board.link === 'ready') return nothing;
+  if (starting.on) return html`<div class="bnote">OpenDarts startet. Bitte noch nicht werfen, das Board muss leer sein.</div>`;
+  const stopped = canStart();
+  return html`<div class="bnote">${LINK[board.link] ?? ''}${stopped && starting.failed ? ' Der Start hat nicht geklappt.' : ''}
+    ${stopped ? html`<button @click=${startDetection}>Board ist leer: starten</button>` : nothing}
+    ${board.link === 'connecting' ? nothing : html`<a href=${BOARD_UI} target="_blank" rel="noopener">OpenDarts öffnen</a>`}</div>`;
+};
+
+const OPT: [keyof BoardOpts, string][] = [['auto', '▶ Automatisch starten'], ['cam', '📷 Kamerabild'], ['voice', '🔊 Punkte ansagen']];
+const boardOptions = () => html`<div class="seg sel bopt">${OPT.map(([k, l]) => html`<button class=${boardOpts[k] ? 'on' : ''} aria-pressed=${boardOpts[k]}
+    @click=${() => { setBoardOpt(k, !boardOpts[k]); if (k === 'voice' && boardOpts.voice) void say('180'); rerender(); }}>${l}</button>`)}</div>
+  <p class="mut small">${boardOpts.auto ? 'Beim Spielstart wird OpenDarts gestartet, falls es angehalten ist. Das Board muss dann leer sein.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
 
 function boardInput(g: Game) {
   const t = T(), cp = currentPlayer(g), turn = (g.board ??= newTurn());
@@ -231,6 +254,7 @@ export function startGame(type: GameType, cfg: any, pids: string[], tournament?:
   // Darts, die beim Start noch im Board stecken, gehören nicht zum neuen Spiel
   if (!tournament && board.last?.darts.length) g.board = { ...newTurn(), done: board.last.visit };
   setCur(g);
+  if (!tournament && board.on) { autoStart(); if (boardOpts.voice) void warmVoice(); }
 }
 
 /** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
@@ -300,7 +324,8 @@ function setupView() {
         <button class=${board.on ? '' : 'on'} @click=${() => { setBoard(false); rerender(); }}>Aus</button>
         <button class=${board.on ? 'on' : ''} @click=${() => { setBoard(true); rerender(); }}>🎯 OpenDarts</button></div>
         ${board.on ? board.link === 'ready' ? html`<p class="mut small">Board verbunden. Die Darts werden im Training automatisch eingetragen.</p>` : boardNote()
-          : html`<p class="mut small">Nur für den Rechner am Board, auf dem OpenDarts läuft. Gilt für dieses Gerät, Turniere bleiben unverändert.</p>`}</div>
+          : html`<p class="mut small">Nur für den Rechner am Board, auf dem OpenDarts läuft. Gilt für dieses Gerät, Turniere bleiben unverändert.</p>`}
+        ${board.on ? boardOptions() : nothing}</div>
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
@@ -515,9 +540,12 @@ function gameView(g: Game) {
         <p class="mut small" style="text-align:center">Treffer in dieser Aufnahme${g.type === 'atc' ? ' (jeder Treffer rückt ein Feld weiter)' : ''}</p>`}</div>`;
   }
   // Board verbunden: gleiche Eingabe für alle Spielarten; sonst normale Eingabe mit Hinweis
-  if (!RO && !g.tournament && board.on && !isBot(cp)) {
-    if (boardActive(g)) { U.keyHandler = null; inp = boardInput(g); }
-    else inp = html`<div class="binp">${boardNote()}${inp}</div>`;
+  if (!RO && !g.tournament && board.on) {
+    // Kamerabild auch beim Computerwurf stehen lassen, sonst würde es jedes Mal neu verbinden
+    if (boardActive(g)) {
+      if (!isBot(cp)) { U.keyHandler = null; inp = boardInput(g); }
+      if (boardOpts.cam) inp = html`<div class="binp">${inp}<board-cams></board-cams></div>`;
+    } else if (!isBot(cp)) inp = html`<div class="binp">${boardNote()}${inp}</div>`;
   }
   // 1 gegen 1 bei X01: großes Scoreboard (Tablet quer, Bildschirmspiegelung)
   return html`${bar}<div class="gm ${g.type === 'x01' && g.pids.length === 2 ? 'duo' : ''}">${sb}${inp}</div>`;

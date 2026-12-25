@@ -40,6 +40,10 @@ export default defineConfig({
           urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
           handler: 'CacheFirst',
           options: { cacheName: 'fonts', expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 } },
+        }, {   // Ansagen nur dort laden, wo sie gebraucht werden (Rechner am Board), nicht bei allen
+          urlPattern: ({ url }) => url.pathname.includes('/ansage/'),
+          handler: 'CacheFirst',
+          options: { cacheName: 'ansage' },
         }],
       },
     }),
