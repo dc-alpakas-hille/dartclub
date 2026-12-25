@@ -227,7 +227,7 @@ const points = (n: number) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
 /** Board von vorne: Live-Bild einer Kamera, entzerrt. Solange es nicht eingerichtet ist, das Foto aus OpenDarts mit den Einstichen. */
 function boardView(g: Game) {
   const now = g.type === 'atc' ? atcAt(g, bufHits(g)) : null, only = singleOnly(g);
-  const target = g.type === 'atw' ? atwTarget(g) : now && !now.done ? hitTargetDart(g, now.i) : null;
+  const target = g.type === 'atw' ? atwTarget(g) : g.type === 'bob' ? hitTargetDart(g, hitState(g).players[currentPlayer(g)].i) : now && !now.done ? hitTargetDart(g, now.i) : null;
   const drawn = target ? html`<div class="bview">${targetBoard(target, only)}</div>` : nothing;
   if (!boardOpts.view) return drawn;
   const al = getAlign(), t = T();
@@ -271,7 +271,7 @@ function boardInput(g: Game) {
   const x01 = g.type === 'x01' || isCo(g) || g.type === 'c80', e = x01 ? x01EvalDarts(g, E.map(x => x.d)) : null;
   const sum = E.reduce((a, x) => a + dartValue(x.d), 0);
   const line = E.some(x => x.unread) ? 'Dart nicht erkannt: bitte antippen' : !n ? 'Bereit, wirf!'
-    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : `Aufnahme ${sum}${e ? ` · Rest ${e.rest}` : ''}`;
+    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : `Aufnahme ${sum}${e ? ` · Rest ${e.rest}` : ''}`;
   const put = (d: Dart) => { setEntry(turn, fix!, d); t.fix = null; syncBuf(g); };
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · 🎯 Board</div>
     <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => { const x = E[i]; return html`<button class="${x ? 'in' : ''} ${x?.unread ? 'bad' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
@@ -624,13 +624,16 @@ function gameView(g: Game) {
     const dots = (got: number) => html`<span class="hdots" role="img" aria-label=${`${got} von ${need} Treffern`}>${Array.from({ length: need }, (_, k) => html`<i class=${k < got ? 'on' : ''}></i>`)}</span>`;
     sb = html`<div class="sb">${g.pids.map((p, i) => {
       const x = s.players[p], fin = x.done || x.out, live = i === s.turn ? now : null, at = live?.i ?? x.i;
-      return html`<div class="pc ${i === s.turn ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${g.type === 'bob' ? x.score + ' Pkt' : (live?.done ? 21 : at) + '/21'}</span></div>
-        <div class="big">${fin ? (g.type === 'bob' ? (x.out ? 'raus' : x.score) : '✓') : tl(at)}</div>${need > 1 && !fin ? dots(live ? live.got : x.hits % need) : nothing}<div class="st">${pStats(g, sum, p)}</div></div>`;
+      // Bob's 27: der Punktestand ist die Hauptsache, das Ziel steht darunter
+      if (g.type === 'bob') return html`<div class="pc bob ${i === s.turn ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>Punkte</span></div>
+        <div class="big">${x.out ? 'raus' : x.score}</div><div class="co">${x.out ? '' : fin ? 'fertig' : `Ziel ${tl(x.i)} · Runde ${x.i + 1}/${AT.length}`}</div><div class="st">${pStats(g, sum, p)}</div></div>`;
+      return html`<div class="pc ${i === s.turn ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${(live?.done ? 21 : at) + '/21'}</span></div>
+        <div class="big">${fin ? '✓' : tl(at)}</div>${need > 1 && !fin ? dots(live ? live.got : x.hits % need) : nothing}<div class="st">${pStats(g, sum, p)}</div></div>`;
     })}</div>`;
     const val = AT[P.i] === 25 ? 50 : AT[P.i] * 2;
-    inp = RO ? (nothing as any) : html`<div class="card"><div class="tgt ${around ? 'wb' : ''}"><div><div class="mut">${pname(cp)} wirft auf</div><div class="num">${tl(curI)}</div>
+    inp = RO ? (nothing as any) : html`<div class="card"><div class="tgt wb"><div><div class="mut">${pname(cp)} wirft auf</div><div class="num">${tl(curI)}</div>
       ${now && need > 1 ? html`${dots(now.got)}<div class="mut">${now.got} von ${need} Treffern</div>` : nothing}
-      ${g.type === 'bob' ? html`<div class="mut">Treffer bringt ${val} Punkte, keiner kostet ${val}</div>` : nothing}</div>${around ? targetBoard(hitTargetDart(g, curI), only) : nothing}</div>
+      ${g.type === 'bob' ? html`<div class="mut">Treffer bringt ${val} Punkte, keiner kostet ${val}</div>` : nothing}</div>${targetBoard(hitTargetDart(g, curI), only)}</div>
       ${g.inputMode === 'darts' ? html`${slots(buf.map(d => (d === 'M' ? 'M' : d)))}
         <div class="hits two"><button class="pri" @click=${() => addDart(g, hitTargetDart(g, curI))}>Treffer</button><button @click=${() => addDart(g, 'M')}>Daneben</button></div>
         <p class="mut small" style="text-align:center">Jeden Dart einzeln eintragen</p>`

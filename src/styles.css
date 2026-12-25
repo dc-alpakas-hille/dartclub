@@ -435,7 +435,12 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
 
 .hits.five{grid-template-columns:repeat(5,minmax(0,1fr))}.hits.five button{min-height:60px}
 .hits.atw{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}.hits.atw button{font-size:26px;line-height:1.1}.hits.atw small{display:block;font:400 13px system-ui,sans-serif;color:var(--mut)}
-/* Around the Clock / Around the World: Zielfeld umrahmt, auf Foto, Live-Bild oder gezeichnetem Board */
+/* Bob's 27: Punktestand so groß, wie die Karte es zulässt */
+.pc.bob{container-type:inline-size;min-width:0}.pc.bob .nm span+span{font-size:12px;font-weight:600;color:var(--mut)}
+.pc.bob .big,.ingame .pc.bob .big{font-size:clamp(72px,min(38vh,44cqi),360px);line-height:.95}
+.pc.bob .co,.ingame .pc.bob .co{font-size:clamp(17px,7cqi,44px);min-height:1.2em}
+@media (max-width:600px){.ingame .pc.bob .big{font-size:clamp(72px,44cqi,110px)}}
+/* Around the Clock / Around the World / Bob's 27: Zielfeld umrahmt, auf Foto, Live-Bild oder gezeichnetem Board */
 .tfr{fill:none;stroke:#19e3ff;stroke-width:5;stroke-linejoin:round}.tfr.dark{stroke:#0e0e0e;stroke-width:10}
 .tboard{display:block;width:100%;aspect-ratio:1}
 .tboard .rim{fill:#0e0e0e}.tboard .da{fill:#262626}.tboard .li{fill:#d9cdb0}.tboard .re{fill:#a3292b}.tboard .gr{fill:#1f7a47}
