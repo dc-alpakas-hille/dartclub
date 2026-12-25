@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adopt, applyState, asHits, boardVisit, closeTurn, fromBoard, newTurn, setEntry, turnCall, turnDarts, visitCall, type BoardDart, type BoardState } from './board';
+import { adopt, applyState, asHits, boardVisit, closeTurn, detach, fromBoard, newTurn, setEntry, turnCall, turnDarts, visitCall, type BoardDart, type BoardState } from './board';
 import type { Game, GameType } from './types';
 
 const B = (sector: number, ring: string): BoardDart => ({ sector, ring });
@@ -137,5 +137,18 @@ describe('Board: Ansage', () => {
     expect(call(game('cri', { rounds: 20 }), T20, T20, T20)).toBeNull();
     expect(call(game('atc', { v: 'S' }), T20, T20, T20)).toBeNull();
     expect(call(game('hs', { rounds: 10 }), T20, T20, S5)).toBe('125');
+  });
+});
+
+describe('Board: neu einlesen', () => {
+  it('behält die erkannten Darts, der Reset wirft sie nicht weg', () => {
+    const t = newTurn();
+    applyState(t, st('v1', [T20, S5]));
+    detach(t);
+    expect(applyState(t, st('v2', [], 'manual_reset'))).toBe('none');
+    expect(applyState(t, st('v1', [T20, S5]))).toBe('none');      // verspätete Meldung zur alten Aufnahme
+    expect(turnDarts(t)).toEqual(['T20', 'S5']);
+    applyState(t, st('v2', [MISS]));
+    expect(turnDarts(t)).toEqual(['T20', 'S5', 'M']);
   });
 });
