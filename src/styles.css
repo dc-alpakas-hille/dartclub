@@ -416,8 +416,9 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .bview svg,.bview board-live{display:block;width:100%;max-height:60vh;aspect-ratio:1;min-height:0}
 .bview .lnk{flex:none;min-height:28px;font-size:13px}
 board-live{position:relative;display:block;overflow:hidden}board-live img{display:block;width:100%}
-board-live.front>div{position:absolute;left:50%;top:50%;overflow:hidden;border-radius:50%;background:#0e0e0e}
-board-live.front img{max-width:none;transform-origin:0 0}
+board-live canvas{display:none}
+board-live.front canvas{display:block;position:absolute;inset:0;margin:auto;border-radius:50%;background:#0e0e0e}
+board-live.front img{position:absolute;opacity:0;pointer-events:none}
 .balign h3{margin:0 0 4px}.balign .rs{margin:8px 0}
 .bpick{position:relative;width:min(100%,calc(50vh * 16 / 9));margin:0 auto;min-height:120px;cursor:crosshair;background:#0e0e0e}
 .bpick i{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;border:2px solid #ffd400;color:#ffd400;background:#0009;display:grid;place-items:center;font:700 13px system-ui,sans-serif;pointer-events:none}
