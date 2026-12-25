@@ -23,7 +23,7 @@ import { targetBoard, targetFrame } from '../target';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest, addOwn, countPrivateToggle } from '../players';
-import { c80Tries, gameTable, x01Report } from './report';
+import { atcTries, c80Tries, gameTable, x01Report } from './report';
 
 export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', atw: 'Around the World', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80' };
 const GD: Record<GameType, string> = {
@@ -388,7 +388,7 @@ function setupView() {
       ${t.gt !== 'cri' && t.gt !== 'c80' ? html`<div><label>Eingabe</label><div class="seg sel">
         <button class=${mode === 'visit' ? 'on' : ''} @click=${() => { setInputMode('visit'); rerender(); }}>Aufnahme gesamt${t.gt === 'x01' ? ' (z. B. 60)' : ''}</button>
         <button class=${mode === 'darts' ? 'on' : ''} @click=${() => { setInputMode('darts'); rerender(); }}>Jeder Dart einzeln${t.gt === 'x01' ? ' (z. B. T20)' : ''}</button></div>
-        <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}</p></div>` : nothing}
+        <p class="mut small">Gilt für dieses Gerät und lässt sich im Spiel umschalten.${t.gt === 'x01' ? ' Die Checkout-Quote wird nur bei Einzeldarts erfasst; bei Aufnahmen fragt die App nach einem Check nur noch, wie viele Darts es waren.' : ''}${t.gt === 'atc' ? ' Wie viele Darts du je Zahl brauchst, zeigt die Statistik nur bei Einzeldarts oder mit der Dart-Erkennung.' : ''}</p></div>` : nothing}
       <div><label>Dart-Erkennung am Board</label><div class="seg sel">
         <button class=${board.on ? '' : 'on'} @click=${() => { setBoard(false); rerender(); }}>Aus</button>
         <button class=${board.on ? 'on' : ''} @click=${() => { setBoard(true); rerender(); }}>🎯 OpenDarts</button></div>
@@ -679,7 +679,7 @@ function resultView() {
   return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : g.pids.some(p => player(p)?.owner) ? 'gespeichert unter Statistik → Eigene Spieler' : 'in der Statistik gespeichert'}</span></div>
     ${gameTable(g, win, pname)}
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
-    ${g.type === 'c80' ? c80Tries(g, pname) : nothing}
+    ${g.type === 'c80' ? c80Tries(g, pname) : g.type === 'atc' ? atcTries(g, pname) : nothing}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; if (location.hash.slice(1) === 'turniere') rerender(); else location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>

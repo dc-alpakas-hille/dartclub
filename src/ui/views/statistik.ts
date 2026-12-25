@@ -1,9 +1,9 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
-import type { GameType, X01Summary } from '../../domain/types';
+import { METRIC, atcNumbers, atwNumbers, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
+import type { AtcSummary, GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, inClubLists, inNormalStats, isAdmin, loadGameDetail, me, ownPlayers, player, pname, toggleAd, withAd, type Player } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
-import { c80Tries, gameTable, visitTable, x01Report } from './report';
+import { atcTries, c80Tries, gameTable, visitTable, x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
 import { addOwn, countPrivateToggle, editOwn } from '../players';
@@ -166,7 +166,7 @@ export function reportPage(back: string, sub = '') {
   return html`<div class="head"><div><button class="lnk" @click=${leave}>← ${back}</button>
     <h2>${x01 ? g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ') : `${GN[g.type]} · ${g.pids.map(nm).join(', ')}`}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}${!x01 && minutes ? ` · Dauer ${minutes} Min.` : ''}</div></div></div>
     ${partial ? html`<p class="mut small">In diesem Spiel hat jemand von außerhalb des Vereins mitgespielt. Die Werte dazu sind privat.</p>` : nothing}
-    ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : nothing}${visitTable(g, nm)}`}`;
+    ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : g.type === 'atc' ? atcTries(g, nm) : nothing}${visitTable(g, nm)}`}`;
 }
 
 /** 180er, 140+, 100+ … im Schnitt pro Spiel */
@@ -196,6 +196,29 @@ function c80Table(l: Rec[]) {
         <td class="r" title=${`${r.tries} Versuche`}>${r.checked ? fmt(r.tries / r.checked, 1) : '–'}</td><td class="r">${r.checked ? fmt((r.first / r.checked) * 100, 0) + ' %' : '–'}</td></tr>`)}</tbody></table>
       <p class="mut small">Ø Versuche = alle Versuche auf die Zahl geteilt durch die Checks, auch Versuche, bei denen die Zahl am Ende offen blieb. Ältere Spiele ohne Zähler je Zahl fehlen hier.</p>`
       : html`<p class="mut small">Noch keine Spiele mit Versuchszähler im Zeitraum.</p>`}</section>`;
+}
+
+const numLabel = (n: number) => html`<b>${n === 25 ? 'Bull' : n}</b>`;
+const AREA = [['S', 'Ganzes Segment'], ['E', 'Nur Single'], ['D', 'Nur Doppel'], ['T', 'Nur Triple']] as const;
+/** Around the Clock: wie viele Darts jede Zahl gebraucht hat, getrennt nach Zielfeldern (ein Doppel ist schwerer als das ganze Feld) */
+function atcTable(l: Rec[]) {
+  const have = AREA.filter(([v]) => atcNumbers(l, v).rows.length), last = [...l].reverse().map(r => r.s as AtcSummary).find(s => s.per?.length)?.v;
+  const v = have.some(([x]) => x === U.stArea) ? U.stArea as string : last ?? 'S', { rows, games } = atcNumbers(l, v);
+  return html`<section class="card" style="margin-top:14px"><h3 class="h3">Versuche je Zahl</h3>
+    ${have.length > 1 ? html`<div class="seg" style="margin:8px 0">${have.map(([x, n]) => html`<button class=${x === v ? 'on' : ''} @click=${() => { U.stArea = x; rerender(); }}>${n}</button>`)}</div>` : nothing}
+    ${rows.length ? html`<table class="t"><thead><tr><th>Zahl</th><th class="r">Ø Darts je Treffer</th><th class="r">Trefferquote</th><th class="r">Treffer / Darts</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td>${numLabel(r.n)}</td><td class="r"><b>${r.hits ? fmt(r.darts / r.hits, 1) : '–'}</b></td><td class="r">${fmt((r.hits / r.darts) * 100, 0)} %</td><td class="r">${r.hits} / ${r.darts}</td></tr>`)}</tbody></table>
+      <p class="mut small">${AREA.find(([x]) => x === v)![1]}, aus ${games} ${games === 1 ? 'Spiel' : 'Spielen'} im Zeitraum. Gezählt werden nur Spiele, bei denen jeder Dart einzeln eingetragen oder vom Board erkannt wurde.</p>`
+      : html`<p class="mut small">Noch keine Spiele im Zeitraum, bei denen jeder Dart einzeln eingetragen oder vom Board erkannt wurde.</p>`}</section>`;
+}
+/** Around the World: Punkte je Zahl (es sind immer drei Darts) */
+function atwTable(l: Rec[]) {
+  const rows = atwNumbers(l);
+  if (!rows.length) return nothing;
+  return html`<section class="card" style="margin-top:14px"><h3 class="h3">Punkte je Zahl</h3>
+    <table class="t"><thead><tr><th>Zahl</th><th class="r">Ø Punkte</th><th class="r">Beste Runde</th><th class="r">Runden</th></tr></thead>
+      <tbody>${rows.map(r => html`<tr><td>${numLabel(r.n)}</td><td class="r"><b>${fmt(r.pts / r.played, 1)}</b></td><td class="r">${r.best}</td><td class="r">${r.played}</td></tr>`)}</tbody></table>
+    <p class="mut small">Je Runde drei Darts, höchstens 9 Punkte, beim Bull 6.</p></section>`;
 }
 
 /** Eigene Spieler: Auswahl, Vergleich auf einen Blick und Schalter für die normale Statistik */
@@ -279,7 +302,7 @@ export function statistikView() {
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     ${highTable(t, l)}
-    ${t === 'c80' ? c80Table(l) : nothing}
+    ${t === 'c80' ? c80Table(l) : t === 'atc' ? atcTable(l) : t === 'atw' ? atwTable(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       ${l.length ? html`<p class="mut small">Spiel antippen für die ausführliche Statistik.</p>` : nothing}
       <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() || own ? html`<th></th>` : nothing}</tr></thead>

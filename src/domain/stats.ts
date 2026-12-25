@@ -156,3 +156,26 @@ export function c80Numbers(l: Rec[]): C80Num[] {
   }
   return [...m.values()].sort((a, b) => a.n - b.n);
 }
+
+/** Around the Clock: Darts und Treffer je Zahl über alle Spiele mit denselben Zielfeldern (nur Spiele, bei denen jeder Dart erfasst ist) */
+export interface AtcNum { n: number; darts: number; hits: number }
+export function atcNumbers(l: Rec[], v: string): { rows: AtcNum[]; games: number } {
+  const m = new Map<number, AtcNum>(), use = l.map(r => r.s as AtcSummary).filter(s => s.v === v && s.per);
+  for (const s of use) for (const [n, darts, hits] of s.per!) {
+    const x = m.get(n) ?? { n, darts: 0, hits: 0 };
+    x.darts += darts; x.hits += hits;
+    m.set(n, x);
+  }
+  return { rows: [...m.values()].sort((a, b) => a.n - b.n), games: use.length };
+}
+/** Around the World: Punkte je Zahl über alle Spiele */
+export interface AtwNum { n: number; played: number; pts: number; best: number }
+export function atwNumbers(l: Rec[]): AtwNum[] {
+  const m = new Map<number, AtwNum>();
+  for (const r of l) for (const [n, p] of (r.s as AtwSummary).per ?? []) {
+    const x = m.get(n) ?? { n, played: 0, pts: 0, best: 0 };
+    x.played++; x.pts += p; x.best = Math.max(x.best, p);
+    m.set(n, x);
+  }
+  return [...m.values()].sort((a, b) => a.n - b.n);
+}

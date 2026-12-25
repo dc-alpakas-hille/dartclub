@@ -1,7 +1,7 @@
 import { html, nothing } from 'lit-html';
-import { AT, hitTargetDart, isBullOff, isCo, summarize } from '../../domain/engine';
+import { AT, hitNeed, hitTargetDart, isBullOff, isCo, summarize } from '../../domain/engine';
 import { dartLabel } from '../../domain/darts';
-import type { C80Summary, Game, GameType, Visit, X01Cfg, X01Summary } from '../../domain/types';
+import type { AtcSummary, C80Summary, Game, GameType, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { fmt } from '../../lib/util';
 import { U, rerender } from '../core';
 
@@ -89,6 +89,17 @@ export function gameTable(g: Game, win: string | null, name: (p: string) => stri
 export function c80Tries(g: Game, name: (p: string) => string) {
   const sum = summarize(g);
   return html`<div class="card" style="margin-top:12px"><h3 class="h3">Versuche je Zahl</h3>${g.pids.map(p => html`<p>${g.pids.length > 1 ? html`<b>${name(p)}:</b> ` : nothing}${((sum[p] as C80Summary).per ?? []).map(([n, t, ok]: [number, number, number]) => `${n} ${ok ? '✓' : '(offen)'} ${t}×`).join(' · ') || '–'}</p>`)}</div>`;
+}
+
+/** Around the Clock: gebrauchte Darts je Zahl eines Spiels */
+export function atcTries(g: Game, name: (p: string) => string) {
+  const sum = summarize(g), need = hitNeed(g), P = g.pids.map(p => ({ p, per: (sum[p] as AtcSummary).per }));
+  if (!P.some(x => x.per?.length)) return html`<p class="mut small">Darts je Zahl gibt es nur, wenn jeder Dart einzeln eingetragen oder vom Board erkannt wird.</p>`;
+  const rows = AT.filter(n => P.some(x => x.per?.some(r => r[0] === n)));
+  return html`<section class="card" style="margin-top:14px"><h3 class="h3">Darts je Zahl</h3>
+    <table class="t"><thead><tr><th>Zahl</th>${P.map(x => html`<th class="r">${g.pids.length > 1 ? name(x.p) : 'Darts'}</th>`)}</tr></thead>
+      <tbody>${rows.map(n => html`<tr><td><b>${n === 25 ? 'Bull' : n}</b></td>${P.map(x => { const r = x.per?.find(y => y[0] === n); return html`<td class="r">${r ? html`<b>${r[1]}</b>${r[2] < need ? html` <span class="mut small">offen</span>` : nothing}` : '–'}</td>`; })}</tr>`)}</tbody></table>
+    <p class="mut small">So viele Darts hat ${need > 1 ? `es für ${need} Treffer` : 'es bis zum Treffer'} gebraucht.${P.some(x => !x.per) ? ' „–“ steht auch, wenn nicht jeder Dart einzeln eingetragen wurde.' : ''}</p></section>`;
 }
 
 /** Alle Aufnahmen eines Spiels außer X01: je Runde eine Zeile, je Spieler Ziel bzw. Rest und Ergebnis */

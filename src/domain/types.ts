@@ -67,9 +67,14 @@ export interface X01Summary {
 }
 export interface CriSummary { marks: number; rounds: number; pts: number }
 /** need = nötige Treffer je Feld (fehlt bei älteren Spielen = 1) */
-export interface AtcSummary { hits: number; darts: number; fin: number; need?: number }
+/**
+ * v = Zielfelder wie in der Einstellung. per = je geworfener Zahl [Zahl, Darts, Treffer]; fehlt, wenn die Reihenfolge der
+ * Darts nicht bekannt ist (Eingabe als Aufnahme mit 1 oder 2 Treffern)
+ */
+export interface AtcSummary { hits: number; darts: number; fin: number; need?: number; v?: AtcCfg['v']; per?: [number, number, number][] }
 /** Around the World: Punkte (Single 1, Doppel 2, Triple 3) aus rounds Runden */
-export interface AtwSummary { pts: number; darts: number; rounds: number }
+/** per = Punkte je Zahl [Zahl, Punkte] */
+export interface AtwSummary { pts: number; darts: number; rounds: number; per?: [number, number][] }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
 /** n60 = 60–79, n80 = 80–99 Punkte (fehlen bei älteren Spielen → zählen als 0) */

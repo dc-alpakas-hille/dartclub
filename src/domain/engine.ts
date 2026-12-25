@@ -292,6 +292,23 @@ export function hitVisit(g: Game, input: number | Dart[]): Visit {
   return { seq: nextSeq(g), playerId: pid, leg: 0, score: hits, darts, dartsThrown: thrown, doubleDarts: 0, bust: false, finish: false, target: P.i };
 }
 
+/** Around the Clock: Darts und Treffer je Zahl; undefined, wenn die Reihenfolge der Darts in einer Aufnahme nicht bekannt ist */
+export function atcPer(g: Game, pid: string): [number, number, number][] | undefined {
+  const need = hitNeed(g), out: [number, number, number][] = [];
+  let hits = 0;
+  for (const v of g.visits) {
+    if (v.playerId !== pid) continue;
+    if (!v.darts && v.score > 0 && v.score < v.dartsThrown) return undefined;
+    for (let k = 0; k < v.dartsThrown && hits < hitTotal(g); k++) {
+      const i = Math.floor(hits / need), hit = v.darts ? !!v.darts[k] && v.darts[k] !== 'M' : v.score > 0;
+      const row = (out[i] ??= [AT[i], 0, 0]);
+      row[1]++;
+      if (hit) { row[2]++; hits++; }
+    }
+  }
+  return out;
+}
+
 // ======================================================================= Around the World
 
 export interface AtwPlayer { pts: number; rounds: number; darts: number }
@@ -492,10 +509,10 @@ export function summarize(g: Game): Record<string, Summary> {
   }
   if (g.type === 'atw') {
     const s = atwState(g);
-    return Object.fromEntries(g.pids.map(p => [p, { ...s.players[p] } satisfies AtwSummary]));
+    return Object.fromEntries(g.pids.map(p => [p, { ...s.players[p], per: g.visits.filter(v => v.playerId === p).map((v, i): [number, number] => [AT[i], v.score]) } satisfies AtwSummary]));
   }
   const s = hitState(g);
-  if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0, need: hitNeed(g) } satisfies AtcSummary]));
+  if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0, need: hitNeed(g), v: (g.cfg as AtcCfg).v, per: atcPer(g, p) } satisfies AtcSummary]));
   return Object.fromEntries(g.pids.map(p => [p, { score: Math.max(0, s.players[p].score), hits: s.players[p].hits, darts: s.players[p].darts, out: s.players[p].out ? 1 : 0 } satisfies BobSummary]));
 }
 
