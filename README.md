@@ -11,7 +11,7 @@ Installierbare Web-App (PWA) für Android, iPhone/iPad, Mac und Windows.
 - **Statistik:** jede Aufnahme wird einzeln gespeichert; Trend, Ø, First 9, Checkout-Quote, Ligawerte zuschaltbar
 - **Autodarts:** jeder Spieler kann unter Konto sein Autodarts-Konto verbinden (Code per Mail oder Passwort, gespeichert wird nur eine Anmeldung); die 501-Spiele gegen echte Gegner (ohne Bots und Solo) erscheinen in der Statistik als „Autodarts“ und lassen sich dort ein- und ausschalten
 - **Sichtbarkeit:** Statistiken sehen alle angemeldeten Mitglieder; unter Konto kann jeder seine Trainings- und Autodarts-Spiele für andere ausblenden (durchgesetzt von der Datenbank). Liga- und Turnierspiele bleiben sichtbar
-- **Board-Modus:** auf dem Rechner am Board trägt die App im Training jeden Dart automatisch ein, den [OpenDarts](https://github.com/richiela/opendarts) über die Kameras erkennt (Training → Dart-Erkennung am Board). Verbindung nur lokal über `ws://localhost:8420/api/live`; gebucht wird beim Ziehen der Darts, Turniere sind ausgenommen
+- **Board-Modus:** auf dem Rechner am Board trägt die App im Training jeden Dart automatisch ein, den [OpenDarts](https://github.com/richiela/opendarts) über die Kameras erkennt (Training → Dart-Erkennung am Board). Verbindung nur lokal über `ws://localhost:8420/api/live`; gebucht wird beim Ziehen der Darts, Turniere sind ausgenommen. Abschaltbare Zusätze: OpenDarts beim Spielstart automatisch starten, Kamerabild im Spiel, Punkte der Aufnahme ansagen (`public/ansage`, erzeugt mit Piper, Stimme de_DE-thorsten-medium, CC0)
 - **Offline:** funktioniert ohne Netz und lädt Änderungen später hoch; mehrere Tablets sehen Änderungen sofort
 
 ## Aufbau

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adopt, applyState, asHits, boardVisit, closeTurn, fromBoard, newTurn, setEntry, turnDarts, type BoardDart, type BoardState } from './board';
+import { adopt, applyState, asHits, boardVisit, closeTurn, fromBoard, newTurn, setEntry, turnCall, turnDarts, visitCall, type BoardDart, type BoardState } from './board';
 import type { Game, GameType } from './types';
 
 const B = (sector: number, ring: string): BoardDart => ({ sector, ring });
@@ -112,5 +112,30 @@ describe('Board: Aufnahme buchen', () => {
   it('Highscore und Cricket', () => {
     expect(boardVisit(game('hs', { rounds: 10 }), ['T20', 'T20', 'T20']).score).toBe(180);
     expect(boardVisit(game('cri', { rounds: 20 }), ['T20', 'S5', 'D25']).score).toBe(5);
+  });
+});
+
+describe('Board: Ansage', () => {
+  const call = (g: Game, ...d: BoardDart[]) => { const t = newTurn(); applyState(t, st('v1', d)); return turnCall(g, t); };
+  it('sagt nach dem dritten Dart die Summe an', () => {
+    expect(call(x01(), T20, S5)).toBeNull();
+    expect(call(x01(), T20, S5, MISS)).toBe('65');
+    expect(call(x01(), T20, T20, T20)).toBe('180');
+    expect(call(x01(), MISS, MISS, MISS)).toBe('0');
+  });
+  it('sagt Überwerfen und Check sofort an', () => {
+    expect(call(x01(41), T20)).toBe('bust');
+    expect(call(x01(40), B(20, 'double'))).toBe('40');
+  });
+  it('wartet bei nicht erkanntem Dart auf die Korrektur', () => { expect(call(x01(), T20, S5, BAD)).toBeNull(); });
+  it('gleiche Ansage beim Buchen, damit sie nicht doppelt kommt', () => {
+    const g = x01(), t = newTurn();
+    applyState(t, st('v1', [T20, S5, MISS]));
+    expect(visitCall(g, boardVisit(g, turnDarts(t)))).toBe(turnCall(g, t));
+  });
+  it('schweigt, wo keine Punkte geworfen werden', () => {
+    expect(call(game('cri', { rounds: 20 }), T20, T20, T20)).toBeNull();
+    expect(call(game('atc', { v: 'S' }), T20, T20, T20)).toBeNull();
+    expect(call(game('hs', { rounds: 10 }), T20, T20, S5)).toBe('125');
   });
 });
