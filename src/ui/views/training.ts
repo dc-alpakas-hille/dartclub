@@ -8,7 +8,7 @@ import {
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
-import { S, active, emit, finishGame, me, pname as storeName, setCur } from '../../data/store';
+import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName, setCur } from '../../data/store';
 
 /** Name einer Spielseite: im Doppel der Teamname, sonst der Spieler */
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
@@ -21,7 +21,7 @@ import { ALIGN_NAMES, ALIGN_TO, homography, type Pt } from '../../domain/homogra
 import { getAlign, setAlign } from '../boardlive';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
-import { addGuest } from '../players';
+import { addGuest, addOwn, countPrivateToggle } from '../players';
 import { c80Tries, gameTable, x01Report } from './report';
 
 export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80' };
@@ -341,6 +341,9 @@ async function chooseStarter(g: Game) {
 // ------------------------------------------------------------------ Ansichten
 function setupView() {
   const t = T(), c = t.cfg[t.gt], mine = me();
+  // Nach einem Wechsel der Anmeldung können ausgewählte (eigene) Spieler fehlen
+  if (S.players.length && t.sel.some((p: string) => !isBot(p) && !player(p))) t.sel = t.sel.filter((p: string) => isBot(p) || player(p));
+  const own = ownPlayers(), withOwn = own.some(p => t.sel.includes(p.id));
   const seg = (k: string, vals: [unknown, string][]) => html`<div class="seg sel">${vals.map(([v, l]) =>
     html`<button class=${c[k] === v ? 'on' : ''} @click=${() => { c[k] = v; rerender(); }}>${l}</button>`)}</div>`;
   const opts: Record<GameType, TemplateResult> = {
@@ -382,6 +385,10 @@ function setupView() {
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
         ${t.gt === 'x01' ? html`${t.sel.filter(isBot).map((b: string) => html`<button class="on botsel" title="Computer entfernen" @click=${() => toggle(b)}>🖥 ${t.sel.indexOf(b) + 1}. ${pname(b)} ✕</button>`)}
           <button class="addbtn bot" title="Computergegner mit wählbarer Stärke" @click=${addBot}>🖥 + Computer</button>` : nothing}</div></div>
+      ${mine ? html`<div><label>Eigene Spieler (nicht im Verein, nur für dich sichtbar)</label><div class="seg sel">
+        ${own.map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}</button>`; })}
+        <button @click=${async () => { const id = await addOwn(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Mitspieler von außerhalb des Vereins dauerhaft anlegen">👤 + Eigener Spieler</button></div>
+        ${withOwn ? html`<p class="mut small">Dieses Spiel steht nur unter Statistik → Eigene Spieler${mine.countPrivate ? '. Deine Werte zählen zusätzlich in deiner normalen Statistik.' : ' und zählt nicht in der normalen Statistik.'}</p>${countPrivateToggle()}` : nothing}</div>` : nothing}
       ${t.sel.length > 1 ? html`<div><label>Wer fängt an?</label><div class="seg sel">
         ${t.sel.map((p: string, i: number) => html`<button class=${!t.draw && i === 0 ? 'on' : ''} @click=${() => { t.sel = startWith(t.sel, p); t.draw = false; rerender(); }}>${pname(p)}</button>`)}
         <button class=${t.draw ? 'on' : ''} @click=${() => { t.draw = true; rerender(); }}>🎲 Auslosen</button></div>
@@ -629,7 +636,7 @@ async function abort(g: Game) {
 
 function resultView() {
   const { g, win } = U.result as { g: Game; win: string | null };
-  return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : 'in der Statistik gespeichert'}</span></div>
+  return html`<div class="head"><h2>${win ? pname(win) + ' gewinnt' : 'Spiel beendet'}</h2><span class="mut">${GN[g.type]} · ${g.stats === false ? 'nur zum Spaß, nicht in der Statistik' : g.pids.some(p => player(p)?.owner) ? 'gespeichert unter Statistik → Eigene Spieler' : 'in der Statistik gespeichert'}</span></div>
     ${gameTable(g, win, pname)}
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
     ${g.type === 'c80' ? c80Tries(g, pname) : nothing}

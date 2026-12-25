@@ -1,26 +1,28 @@
 import { html, nothing } from 'lit-html';
 import { METRIC, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
 import type { GameType, X01Summary } from '../../domain/types';
-import { S, active, deleteGame, inClubLists, isAdmin, loadGameDetail, player, pname, toggleAd, withAd, type Player } from '../../data/store';
+import { S, active, deleteGame, inClubLists, inNormalStats, isAdmin, loadGameDetail, me, ownPlayers, player, pname, toggleAd, withAd, type Player } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
 import { c80Tries, gameTable, visitTable, x01Report } from './report';
 import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
+import { addOwn, countPrivateToggle, editOwn } from '../players';
 import { GN } from './training';
 import { bestPage, extGamePage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
 
-/** Einträge eines Spielers: Training/Turniere aus games, Liga aus liga_stats. club: für Vereinslisten, ohne ausgeblendete Spiele */
-export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto', club = false): Rec[] {
+/** Einträge eines Spielers: Training/Turniere aus games, Liga aus liga_stats. club: für Vereinslisten, ohne ausgeblendete Spiele.
+ *  only 'own': nur Spiele mit eigenen Spielern (private Statistik) */
+export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto' | 'own', club = false): Rec[] {
   const out: Rec[] = [];
   if (only !== 'liga' && only !== 'auto') for (const g of S.games) {
-    if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats || (club && !inClubLists(pid, g))) continue;
+    if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats || (only === 'own' ? !g.priv : !(club ? inClubLists : inNormalStats)(pid, g))) continue;
     const s = g.pl[pid].summary;
     out.push({ date: g.date, type, source: (g.source === 'tournament' ? 'tour' : 'train') as Source, s, y: METRIC[type].v(s), gameId: g.id });
   }
-  if (type === 'x01' && (only === 'auto' || (only !== 'liga' && withAd())) && !(club && player(pid)?.hideAd)) for (const a of S.ad ?? []) {
+  if (type === 'x01' && (only === 'auto' || (only !== 'liga' && only !== 'own' && withAd())) && !(club && player(pid)?.hideAd)) for (const a of S.ad ?? []) {
     if (a.playerId !== pid || a.date < from) continue;
     out.push({ date: a.date, type, source: 'auto', s: a.summary, y: METRIC.x01.v(a.summary), label: `gegen ${a.opponent ?? 'Gegner'}${a.legs ? ' · ' + a.legs : ''}`, extId: a.id });
   }
@@ -31,7 +33,9 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-const st = () => (U.st ??= { p: null as string | null, t: 'x01' as GameType, per: 90 });
+const st = () => (U.st ??= { p: null as string | null, /** Statistik „Eigene Spieler“ und wer dort gewählt ist */ own: false, op: null as string | null, t: 'x01' as GameType, per: 90 });
+/** Spieler, dessen Statistik gerade zu sehen ist */
+const cur = (): string | null => (st().own ? st().op : st().p);
 const vs = () => (U.vs ??= { on: false, src: 'all' as 'all' | Source, sort: 0, dir: -1 });
 
 // ------------------------------------------------------------------ Vereinsstatistik: alle Spieler nebeneinander
@@ -96,7 +100,7 @@ let ro: ResizeObserver | null = null;
 function drawChart() {
   const s = document.getElementById('ch') as SVGSVGElement | null;
   if (!s) return;
-  const q = st(), from = q.per ? addDays(today(), -q.per) : '0000', l = recs(q.p!, q.t, from), M = METRIC[q.t as GameType];
+  const q = st(), from = q.per ? addDays(today(), -q.per) : '0000', l = recs(cur()!, q.t, from, q.own ? 'own' : undefined), M = METRIC[q.t as GameType];
   const W = s.clientWidth, H = s.clientHeight;
   if (!W || !l.length) { s.innerHTML = ''; return; }
   const pl = 46, pr = 14, pt = 14, pb = 30;
@@ -135,7 +139,7 @@ const legsIn = (g: import('../../domain/types').Game, pid: string) => [...new Se
 });
 export async function openReport(id: string, names?: Record<string, string>, mark?: LegMark) {
   const y = scrollY;
-  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repY = y; const legs = mark ? legsIn(U.rep.g, st().p!) : []; U.repLeg = legs[markedLeg(legs, mark) ?? -1]?.leg ?? null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
+  try { U.rep = { ...(await loadGameDetail(id)), names }; U.repY = y; const legs = mark ? legsIn(U.rep.g, cur()!) : []; U.repLeg = legs[markedLeg(legs, mark) ?? -1]?.leg ?? null; rerender(); scrollTo(0, 0); } catch (e) { toast((e as Error).message); }
 }
 /** Zurück aus einem Spiel: wieder an die Stelle der Liste, an der es angetippt wurde */
 const leave = () => { U.rep = null; U.ext = null; rerender(); scrollTo(0, U.repY ?? 0); };
@@ -156,9 +160,12 @@ export function reportPage(back: string, sub = '') {
   const { g, minutes, names } = U.rep as { g: import('../../domain/types').Game; minutes: number | null; names?: Record<string, string> };
   const nm = (p: string) => names?.[p] ?? pname(p);
   const x01 = g.type === 'x01';
+  // Mitspieler, die ein anderes Mitglied privat angelegt hat, liefert der Server nicht mit
+  const partial = S.games.find(x => x.id === g.id)?.priv && !g.pids.some(p => player(p)?.owner);
   const sum = new Map<string, number>(g.pids.map(p => [p, g.visits.filter(v => v.playerId === p && v.finish).length]));
   return html`<div class="head"><div><button class="lnk" @click=${leave}>← ${back}</button>
     <h2>${x01 ? g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ') : `${GN[g.type]} · ${g.pids.map(nm).join(', ')}`}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}${!x01 && minutes ? ` · Dauer ${minutes} Min.` : ''}</div></div></div>
+    ${partial ? html`<p class="mut small">In diesem Spiel hat jemand von außerhalb des Vereins mitgespielt. Die Werte dazu sind privat.</p>` : nothing}
     ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : nothing}${visitTable(g, nm)}`}`;
 }
 
@@ -191,23 +198,41 @@ function c80Table(l: Rec[]) {
       : html`<p class="mut small">Noch keine Spiele mit Versuchszähler im Zeitraum.</p>`}</section>`;
 }
 
+/** Eigene Spieler: Auswahl, Vergleich auf einen Blick und Schalter für die normale Statistik */
+function ownPanel(t: GameType, from: string) {
+  const q = st(), m = me()!, ps = [m, ...ownPlayers()];
+  const rows = ps.map(p => { const l = recs(p.id, t, from, 'own'); return { p, n: l.length, k: kpis(t, l, fmt), w: l.filter(r => S.games.find(g => g.id === r.gameId)?.pl[p.id]?.won).length }; });
+  const heads = (rows.find(r => r.n)?.k ?? []).slice(0, 1).map(k => k.label.replace(/ \(.*\)$/, ''));
+  return html`<section class="card own" style="margin-bottom:14px"><p class="mut small">Nur du siehst diese Spieler und ihre Werte. Spiele mit ihnen stehen hier${m.countPrivate ? ', deine eigenen Werte zählen zusätzlich in der normalen Statistik' : ' und zählen nicht in der normalen Statistik'}.</p>
+    <div class="lgwrap"><table class="t"><thead><tr><th>Spieler</th><th class="r">Spiele</th><th class="r">Siege</th>${heads.map(h => html`<th class="r">${h}</th>`)}<th></th></tr></thead>
+      <tbody>${rows.map(r => html`<tr class=${r.p.id === q.op ? 'q' : ''}><td><button class="lnk" @click=${() => { q.op = r.p.id; rerender(); }}>${r.p.id === m.id ? `${r.p.name} (ich)` : r.p.name}</button></td>
+        <td class="r">${r.n}</td><td class="r">${r.w}</td>${heads.map((_, i) => html`<td class="r">${r.n ? r.k[i]?.value ?? '–' : '–'}</td>`)}
+        <td class="r">${r.p.id === m.id ? nothing : html`<button class="lnk" @click=${() => editOwn(r.p)}>Bearbeiten</button>`}</td></tr>`)}</tbody></table></div>
+    <div class="rs" style="margin-top:12px"><button @click=${async () => { const id = await addOwn(); if (id) q.op = id; rerender(); }}>+ Eigener Spieler</button>${countPrivateToggle()}</div>
+    <p class="mut small">Der Schalter gilt für alle deine bisherigen und künftigen Spiele mit eigenen Spielern. Deine Mitspieler bleiben auch dann unsichtbar.</p></section>`;
+}
+
 export function statistikView() {
   if (U.rep) return reportPage('Zurück zur Statistik');
   if (U.ext) { const page = extGamePage(U.ext, leave, U.extMark); if (page) return page; U.ext = null; }
   if (U.best && player(U.best)) return bestPage(U.best);
   const q = st(), act = active();
   if (!q.p || !act.some(p => p.id === q.p)) q.p = (S.who?.player && act.some(p => p.id === S.who!.player)) ? S.who.player : act[0]?.id ?? null;
-  if (!q.p) return html`<p class="card">Noch keine Spieler.</p>`;
-  const pp = player(q.p)!, t = q.t as GameType, from = q.per ? addDays(today(), -q.per) : '0000', M = METRIC[t];
-  const mode = html`<div class="seg">${([[false, 'Einzelner Spieler'], [true, 'Ganzer Verein']] as [boolean, string][]).map(([k, l]) =>
-    html`<button class=${vs().on === k ? 'on' : ''} @click=${() => { vs().on = k; rerender(); }}>${l}</button>`)}</div>`;
+  if (q.own && !me()) q.own = false;
+  const own = q.own as boolean, op = ownPlayers();
+  if (own && q.op !== me()!.id && !op.some(p => p.id === q.op)) q.op = op.find(p => S.games.some(g => g.pl[p.id]))?.id ?? me()!.id;
+  const pid = cur();
+  if (!pid) return html`<p class="card">Noch keine Spieler.</p>`;
+  const pp = player(pid)!, t = q.t as GameType, from = q.per ? addDays(today(), -q.per) : '0000', M = METRIC[t];
+  const mode = html`<div class="seg">${([['one', 'Einzelner Spieler'], ['club', 'Ganzer Verein'], ...(me() ? [['own', 'Eigene Spieler']] : [])] as [string, string][]).map(([k, l]) =>
+    html`<button class=${(own ? 'own' : vs().on ? 'club' : 'one') === k ? 'on' : ''} @click=${() => { vs().on = k === 'club'; q.own = k === 'own'; rerender(); }}>${l}</button>`)}</div>`;
   if (vs().on) {
     const seg2 = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, lab]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${lab}</button>`)}</div>`;
     return html`<div class="head"><h2>Vereinsstatistik</h2>${mode}<button class="pri" title="Bestes Leg und bestes Spiel aller Spieler" @click=${() => { U.best = q.p; U.bestOvOn = true; U.bestFromOv = false; rerender(); scrollTo(0, 0); }}>Bestenliste Leg / Spiel</button></div>
       <div class="ctl">${seg2<GameType>(t, Object.entries(GN) as [GameType, string][], x => { q.t = x; vs().sort = 0; })}${seg2<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [365, '1 Jahr'], [0, 'Alles']], x => { q.per = x; })}</div>
       ${vereinView(t, from)}`;
   }
-  const l = recs(q.p, t, from), rg = regression(l);
+  const l = recs(pid, t, from, own ? 'own' : undefined), rg = regression(l);
   let trend = 'Noch zu wenige Einheiten für einen Trend';
   if (rg && l.length) {
     const span = (+parseYmd(l[l.length - 1].date) - +parseYmd(l[0].date)) / 864e5, dv = rg.b * span;
@@ -216,7 +241,7 @@ export function statistikView() {
   const seg = <V,>(cur: V, vals: [V, string][], set: (v: V) => void) => html`<div class="seg">${vals.map(([v, lab]) => html`<button class=${cur === v ? 'on' : ''} @click=${() => { set(v); rerender(); }}>${lab}</button>`)}</div>`;
   const liga = withLiga();
   let rank = html``;
-  if (t === 'x01') {
+  if (t === 'x01' && !own) {
     // gleicher Zeitraum wie oben eingestellt; Vergleich mit dem gleich langen Zeitraum davor (bei "Alles" kein Vergleich)
     const per = q.per, prevFrom = per ? addDays(today(), -2 * per) : null;
     const rows = act.filter(p => p.kind !== 'gast').map(p => {
@@ -236,29 +261,31 @@ export function statistikView() {
     const av = (x: Rec[]) => (x.length ? fmt(avg3(x)) : '–');
     return html`<p class="cmp"><span>Training <b>${av(tr)}</b></span>${ad.length ? html`<span>Autodarts <b>${av(ad)}</b></span>` : nothing}<span>Liga <b>${av(lg)}</b></span><span class="mut">3-Dart-Ø im Zeitraum, Liga aus 3K (${lg.length} ${lg.length === 1 ? "Spiel" : "Spiele"})</span></p>`;
   };
-  return html`<div class="head"><h2>Statistik</h2>${mode}
-      <select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
+  const delBtn = (x: Rec) => own || (isAdmin() && !S.games.find(g => g.id === x.gameId)?.priv);
+  return html`<div class="head"><h2>${own ? 'Eigene Spieler' : 'Statistik'}</h2>${mode}
+      ${own ? nothing : html`<select aria-label="Spieler" @change=${(e: Event) => { q.p = (e.target as HTMLSelectElement).value; rerender(); }}>
         ${groups.map(([k, lab]) => { const ps = act.filter(p => p.kind === k); return ps.length ? html`<optgroup label=${lab}>${ps.map(p => html`<option value=${p.id} ?selected=${p.id === q.p}>${p.name}</option>`)}</optgroup>` : nothing; })}
-      </select>
-      ${pp.kind !== 'gast' ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; U.bestOvOn = false; U.bestFromOv = false; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
+      </select>`}
+      ${pp.kind !== 'gast' && !own ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; U.bestOvOn = false; U.bestFromOv = false; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
+    ${own ? ownPanel(t, from) : nothing}
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
-      ${t === 'x01' ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
-      ${t === 'x01' && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
-    ${t === 'x01' && pp.kind === 'liga' ? cmp() : nothing}
-    ${pp.kind === 'gast' ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
-    ${hiddenNote(pp, t)}
+      ${t === 'x01' && !own ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
+      ${t === 'x01' && !own && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>
+    ${t === 'x01' && !own && pp.kind === 'liga' ? cmp() : nothing}
+    ${pp.kind === 'gast' && !own ? html`<p class="mut small">Gast: Diese Statistik wird morgen gelöscht.</p>` : nothing}
+    ${own ? nothing : hiddenNote(pp, t)}
     <h3 class="trend">${trend}</h3>
-    <p class="mut small">Grüne Punkte sind Training und Turniere${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend. Zählt zu Hause und im Vereinsheim gleichermaßen.</p>
+    <p class="mut small">Grüne Punkte sind ${own ? 'Spiele mit eigenen Spielern' : 'Training und Turniere'}${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga && !own ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend.${own ? '' : ' Zählt zu Hause und im Vereinsheim gleichermaßen.'}</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
     ${highTable(t, l)}
     ${t === 'c80' ? c80Table(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>
       ${l.length ? html`<p class="mut small">Spiel antippen für die ausführliche Statistik.</p>` : nothing}
-      <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() ? html`<th></th>` : nothing}</tr></thead>
+      <table class="t"><thead><tr><th>Datum</th><th>Art</th><th class="r">${M.unit}</th>${isAdmin() || own ? html`<th></th>` : nothing}</tr></thead>
       <tbody>${l.slice(-(U.stAll ? 500 : 8)).reverse().map(x => html`<tr class="open" @click=${() => openRec(x)}><td><button class="lnk" title="Spielstatistik anzeigen">${WD[parseYmd(x.date).getDay()]}, ${dShort(x.date)} ›</button></td><td>${{ train: 'Training', tour: 'Turnier', liga: 'Liga', auto: 'Autodarts' }[x.source]}${x.label ? html`<span class="mut small"> · ${x.label}</span>` : ''}</td><td class="r">${fmt(x.y, M.dec)}</td>
-        ${isAdmin() ? html`<td class="r">${x.gameId ? html`<button class="lnk dang" title="Spiel löschen" @click=${(e: Event) => { e.stopPropagation(); void delGame(x.gameId!, x.date); }}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
+        ${isAdmin() || own ? html`<td class="r">${x.gameId && delBtn(x) ? html`<button class="lnk dang" title="Spiel löschen" @click=${(e: Event) => { e.stopPropagation(); void delGame(x.gameId!, x.date); }}>Löschen</button>` : nothing}</td>` : nothing}</tr>`)}</tbody></table>
       ${l.length > 8 ? html`<button class="lnk" @click=${() => { U.stAll = !U.stAll; rerender(); }}>${U.stAll ? 'Nur die letzten 8 zeigen' : `Alle ${l.length} Einheiten zeigen`}</button>` : nothing}
-      ${isAdmin() ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>
+      ${isAdmin() && !own ? html`<p class="mut small">Als Admin kannst du App-Spiele löschen, z. B. Testspiele. Ligaspiele aus 3K lassen sich hier nicht löschen.</p>` : nothing}</section>
     ${rank}`;
 }

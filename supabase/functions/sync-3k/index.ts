@@ -124,7 +124,7 @@ function matchResult(m: Any): { h: number; g: number; k: string } | null {
 async function runSync(db: SupabaseClient, deadline: number) {
   const res = { teams: [] as string[], newPlayers: [] as string[], fixtures: 0, matches: 0, ligaRows: 0, games: 0, unknown: [] as string[], partial: false, errors: [] as string[], visits: 0 };
   const { data: teams } = await db.from('teams').select('*').not('threek_event', 'is', null).eq('archived', false);
-  const { data: players } = await db.from('players').select('id, name, archived, aliases');
+  const { data: players } = await db.from('players').select('id, name, archived, aliases').is('owner', null);   // ohne eigene Spieler der Mitglieder
   const byName = new Map<string, string>();
   // Aliase (nach dem Zusammenführen doppelter Spieler) zeigen auf denselben Spieler
   for (const p of players ?? []) if (!p.archived) for (const n of [p.name, ...(p.aliases ?? [])]) byName.set(nm(n).toLowerCase(), p.id);
