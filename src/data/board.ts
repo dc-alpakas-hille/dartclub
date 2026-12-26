@@ -1,9 +1,10 @@
 import type { BoardState } from '../domain/board';
+import type { VoiceLang } from '../lib/voice';
 
 /** Verbindung zu OpenDarts auf demselben Rechner (Dart-Erkennung per Kamera). Liest die Würfe und drückt auf Wunsch „Start“; je Gerät einschaltbar. */
 const URL_ = 'ws://localhost:8420/api/live';
 export const BOARD_UI = 'http://localhost:8420';
-const KEY = 'dartclub.board', OPTS = 'dartclub.board.opts';
+const KEY = 'dartclub.board', OPTS = 'dartclub.board.opts', VOICE_KEY = 'dartclub.board.voice';
 
 export type BoardLink = 'off' | 'connecting' | 'ready' | 'paused' | 'camera' | 'offline';
 /** Einstich eines Darts in mm ab Bullmitte (x nach rechts, y nach oben) */
@@ -14,6 +15,13 @@ export const board: { on: boolean; link: BoardLink; last: BoardState | null; pho
 
 /** Zusätze im Board-Modus, je Gerät */
 export interface BoardOpts { auto: boolean; view: boolean; voice: boolean }
+/** Gemerkte Sprache der Ansage, je Gerät */
+export let voiceLang: VoiceLang = 'de';
+try { if (localStorage.getItem(VOICE_KEY) === 'en') voiceLang = 'en'; } catch { /* Standard behalten */ }
+export function setVoiceLang(l: VoiceLang) {
+  voiceLang = l;
+  try { localStorage.setItem(VOICE_KEY, l); } catch { /* gilt nur für diese Sitzung */ }
+}
 export const boardOpts: BoardOpts = { auto: true, view: true, voice: true };
 try { Object.assign(boardOpts, JSON.parse(localStorage.getItem(OPTS) ?? '{}')); } catch { /* Standard behalten */ }
 export function setBoardOpt(k: keyof BoardOpts, on: boolean) {

@@ -15,8 +15,8 @@ import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
 import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
-import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, startDetection, starting, type BoardOpts } from '../../data/board';
-import { say, warmVoice } from '../../lib/voice';
+import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, setVoiceLang, startDetection, starting, voiceLang, type BoardOpts } from '../../data/board';
+import { say, warmVoice, type VoiceLang } from '../../lib/voice';
 import { ALIGN_NAMES, ALIGN_TO, homography, type Pt } from '../../domain/homography';
 import { getAlign, setAlign } from '../boardlive';
 import { targetBoard, targetFrame } from '../target';
@@ -184,7 +184,7 @@ function announce(g: Game, call: string | null) {
   if (call === null || !board.on || !boardOpts.voice || g.tournament) return;
   if (said && said.g === g.id && said.n === g.visits.length && said.call === call) return;
   said = { g: g.id, n: g.visits.length, call };
-  void say(call);
+  void say(call, voiceLang);
 }
 
 const LINK: Record<string, string> = {
@@ -260,8 +260,11 @@ function alignView(al: { cam: number; pts: Pt[] }) {
 }
 
 const OPT: [keyof BoardOpts, string][] = [['auto', '▶ Beim Spielstart starten'], ['view', '📷 Board von vorne'], ['voice', '🔊 Punkte ansagen']];
+const VOICES: [VoiceLang, string][] = [['de', 'Stimme: Deutsch'], ['en', 'Stimme: Englisch']];
 const boardOptions = () => html`<div class="seg sel bopt">${OPT.map(([k, l]) => html`<button class=${boardOpts[k] ? 'on' : ''} aria-pressed=${boardOpts[k]}
-    @click=${() => { setBoardOpt(k, !boardOpts[k]); if (k === 'voice' && boardOpts.voice) void say('180'); rerender(); }}>${l}</button>`)}</div>
+    @click=${() => { setBoardOpt(k, !boardOpts[k]); if (k === 'voice' && boardOpts.voice) void say('180', voiceLang); rerender(); }}>${l}</button>`)}</div>
+  ${boardOpts.voice ? html`<div class="seg sel bopt" role="group" aria-label="Stimme der Ansage">${VOICES.map(([k, l]) => html`<button class=${voiceLang === k ? 'on' : ''} aria-pressed=${voiceLang === k}
+    @click=${() => { setVoiceLang(k); void say('180', k); rerender(); }}>${l}</button>`)}</div>` : nothing}
   <p class="mut small">${boardOpts.auto ? 'Ist OpenDarts beim Spielstart angehalten, fragt die App kurz, ob das Board leer ist, und startet es.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
 
 function boardInput(g: Game) {
@@ -318,7 +321,7 @@ export function startGame(type: GameType, cfg: any, pids: string[], tournament?:
   // Darts, die beim Start noch im Board stecken, gehören nicht zum neuen Spiel
   if (!tournament && board.last?.darts.length) g.board = { ...newTurn(), done: board.last.visit };
   setCur(g);
-  if (!tournament && board.on) { if (boardOpts.auto) void askStart(); if (boardOpts.voice) void warmVoice(); }
+  if (!tournament && board.on) { if (boardOpts.auto) void askStart(); if (boardOpts.voice) void warmVoice(voiceLang); }
 }
 
 /** Auslosen, Ergebnis anzeigen und dann mit der gelosten Reihenfolge starten */
