@@ -1,5 +1,5 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
-import type { AtcSummary, AtwSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, X01Summary } from './types';
+import type { AtcSummary, AtwSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, WuSummary, X01Summary } from './types';
 
 /** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
 export type Source = 'train' | 'tour' | 'liga' | 'auto';
@@ -10,6 +10,7 @@ export const METRIC: Record<GameType, { unit: string; dec: number; v: (s: any) =
   cri: { unit: 'Marks pro Runde', dec: 2, v: (s: CriSummary) => (s.rounds ? s.marks / s.rounds : NaN) },
   atc: { unit: 'Trefferquote in %', dec: 0, v: (s: AtcSummary) => (s.darts ? (s.hits / s.darts) * 100 : NaN) },
   atw: { unit: 'Punkte pro Runde', dec: 2, v: (s: AtwSummary) => (s.rounds ? s.pts / s.rounds : NaN) },
+  wu: { unit: 'Punkte pro Runde', dec: 2, v: (s: WuSummary) => (s.rounds ? s.pts / s.rounds : NaN) },
   bob: { unit: "Punkte bei Bob's 27", dec: 0, v: (s: BobSummary) => s.score },
   c121: { unit: 'Höchster Check bei 121', dec: 0, v: (s: CoSummary) => s.best || NaN },
   c170: { unit: 'Checkquote 170 in %', dec: 0, v: (s: CoSummary) => (s.att ? (s.checks / s.att) * 100 : NaN) },
@@ -110,6 +111,17 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('Punkte pro Runde', fmt(sumOf(l, 'pts') / sumOf(l, 'rounds'), 2)),
       game('Beste Partie', full.length ? [top(full, r => A(r).pts)].map(rec => ({ text: `${A(rec).pts} Punkte`, rec })) : []),
+      k('Partien', String(l.length)),
+    ];
+  }
+  if (type === 'wu') {
+    // Bestwerte nur bei gleicher Rundenzahl vergleichbar
+    const pts = (r: Rec) => (r.s as WuSummary).pts;
+    const best = [10, 20, 30].map(n => [n, l.filter(r => (r.s as WuSummary).rounds === n)] as const).filter(([, v]) => v.length)
+      .map(([n, v]) => { const rec = top(v, pts); return { text: `${pts(rec)} (${n} R.)`, rec }; });
+    return [
+      k('Punkte pro Runde', fmt(sumOf(l, 'pts') / sumOf(l, 'rounds'), 2)),
+      game('Beste Partie', best),
       k('Partien', String(l.length)),
     ];
   }

@@ -3,10 +3,10 @@ import { html, nothing, svg, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
-  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf,
+  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf, WU_SCORES, wuPoints, wuState, wuTarget, wuVisit,
   DD_UNKNOWN, doubleRange, liveDarts, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
-import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, X01Cfg, X01Summary } from '../../domain/types';
+import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, WuCfg, X01Cfg, X01Summary } from '../../domain/types';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
 import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName, setCur } from '../../data/store';
 
@@ -26,7 +26,7 @@ import { U, choose, rerender, toast } from '../core';
 import { addGuest, addOwn, countPrivateToggle } from '../players';
 import { atcTries, c80Tries, gameTable, x01Report } from './report';
 
-export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', atw: 'Around the World', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80' };
+export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', atw: 'Around the World', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80', wu: 'Warmup' };
 const GD: Record<GameType, string> = {
   x01: '301 bis 2001. Checkout-Vorschläge, Double Out.',
   cri: '15 bis 20 und Bull schließen, Punkte auf offene Felder. Statistik: Marks pro Runde.',
@@ -37,6 +37,7 @@ const GD: Record<GameType, string> = {
   c121: 'Checkout ab 121 mit 9 Darts. Geschafft: nächstes Mal 122, sonst zurück. Double Out.',
   c170: 'Jeder Versuch von 170 mit 9 Darts. Gezählt wird, wie oft du checkst. Double Out.',
   c80: 'Zufallszahlen von 2 bis 80 mit einer Aufnahme checken. Nur „Check“ oder „Kein Check“ tippen, die Versuche je Zahl werden gezählt.',
+  wu: '1. Dart aufs Bull. Getroffen: weiter auf die Mitte. Sonst Triple und Doppel der getroffenen Zahl. Die meisten Punkte gewinnen.',
 };
 
 // ------------------------------------------------------------------ Einstellungen je Gerät
@@ -46,14 +47,14 @@ export const setInputMode = (m: InputMode) => { try { localStorage.setItem(MODE_
 
 const T = () => (U.tr ??= {
   gt: 'x01' as GameType, sel: [] as string[], inp: '', mod: 1, stats: true, restMode: false, draw: false,
-  cfg: { x01: { start: 501, legs: 1, dout: true, bull51: false }, cri: { rounds: 20 }, atc: { v: 'D', hits: 1 }, atw: {}, bob: {}, hs: { rounds: 20 }, c121: { attempts: 20, safe: true }, c170: { attempts: 20 }, c80: { rounds: 10 } } as Record<GameType, any>,
+  cfg: { x01: { start: 501, legs: 1, dout: true, bull51: false }, cri: { rounds: 20 }, atc: { v: 'D', hits: 1 }, atw: {}, bob: {}, hs: { rounds: 20 }, c121: { attempts: 20, safe: true }, c170: { attempts: 20 }, c80: { rounds: 10 }, wu: { rounds: 10 } } as Record<GameType, any>,
 });
 
 // ------------------------------------------------------------------ Spielablauf
 function persist(g: Game) { S.cur = g; emit(); }
 
 function afterVisit(g: Game) {
-  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : g.type === 'hs' ? hsState(g).over : g.type === 'atw' ? atwState(g).over : isCo(g) ? coState(g).over : g.type === 'c80' ? c80State(g).over : hitState(g).over;
+  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : g.type === 'hs' ? hsState(g).over : g.type === 'atw' ? atwState(g).over : g.type === 'wu' ? wuState(g).over : isCo(g) ? coState(g).over : g.type === 'c80' ? c80State(g).over : hitState(g).over;
   if (!done) return persist(g);
   S.cur = null;                                   // erst Spiel schließen, dann speichern (löst Neuzeichnen aus)
   U.result = { g, win: winnerOf(g) };
@@ -154,6 +155,12 @@ function addDart(g: Game, d: Dart) {
   if (g.type === 'cri') { if (buf.length < 3) { buf.push(d); persist(g); } return; }
   if (g.type === 'hs') { buf.push(d); if (buf.length >= 3) push(g, hsVisit(g, buf)); else persist(g); return; }
   if (g.type === 'atw') { buf.push(d); if (buf.length >= 3) push(g, atwVisit(g, buf)); else persist(g); return; }
+  if (g.type === 'wu') {
+    buf.push(d);
+    if (wuTarget(buf)) return persist(g);
+    if (buf.length === 1) toast('Kein Feld getroffen: Runde mit 0 Punkten');
+    return push(g, wuVisit(g, buf));
+  }
   // Around the Clock, Bob: Treffer oder daneben
   buf.push(d);
   if (buf.length >= 3 || (g.type === 'atc' && atcAt(g, bufHits(g)).done)) push(g, hitVisit(g, buf));
@@ -234,7 +241,7 @@ const points = (n: number) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
 /** Board von vorne: Live-Bild einer Kamera, entzerrt. Solange es nicht eingerichtet ist, das Foto aus OpenDarts mit den Einstichen. */
 function boardView(g: Game) {
   const now = g.type === 'atc' ? atcAt(g, bufHits(g)) : null, only = singleOnly(g);
-  const target = g.type === 'atw' ? atwTarget(g) : g.type === 'bob' ? hitTargetDart(g, hitState(g).players[currentPlayer(g)].i) : now && !now.done ? hitTargetDart(g, now.i) : null;
+  const target = g.type === 'wu' ? wuTarget(g.buf ?? []) : g.type === 'atw' ? atwTarget(g) : g.type === 'bob' ? hitTargetDart(g, hitState(g).players[currentPlayer(g)].i) : now && !now.done ? hitTargetDart(g, now.i) : null;
   const drawn = target ? html`<div class="bview">${targetBoard(target, only)}</div>` : nothing;
   if (!boardOpts.view) return drawn;
   const al = getAlign(), t = T();
@@ -293,8 +300,9 @@ function boardInput(g: Game) {
   const E = turn.entries, n = E.length, fix = t.fix as number | null;
   const x01 = g.type === 'x01' || isCo(g) || g.type === 'c80', e = x01 ? x01EvalDarts(g, E.map(x => x.d)) : null;
   const sum = E.reduce((a, x) => a + dartValue(x.d), 0);
+  const wu = g.type === 'wu' ? wuTarget(E.map(x => x.d)) : null;
   const line = E.some(x => x.unread) ? 'Dart nicht erkannt: bitte antippen' : !n ? 'Bereit, wirf!'
-    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : `Aufnahme ${sum}${e && liveDarts(g).length ? ` · Rest ${e.rest}` : ''}`;
+    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : g.type === 'wu' ? `${points(wuPoints(E.map(x => x.d)))}${wu ? ` · jetzt ${wuAim(wu)}` : ''}` : `Aufnahme ${sum}${e && liveDarts(g).length ? ` · Rest ${e.rest}` : ''}`;
   const put = (d: Dart) => { setEntry(turn, fix!, d); t.fix = null; syncBuf(g); };
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · 🎯 Board</div>
     <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => { const x = E[i]; return html`<button class="${x ? 'in' : ''} ${x?.unread ? 'bad' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
@@ -396,6 +404,7 @@ function setupView() {
       <div><label>Safehouse</label>${seg('safe', [[true, 'Ja'], [false, 'Nein']])}<p class="mut small">Mit Safehouse wird ein Check mit höchstens 3 Darts zur neuen Basis, auf die du bei einem Fehlversuch zurückfällst.</p></div>`,
     c170: html`<div><label>Versuche</label>${seg('attempts', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>`,
     c80: html`<div><label>Zahlen</label>${seg('rounds', [[10, '10'], [20, '20']])}<p class="mut small">Für alle Spieler dieselben Zufallszahlen. Pro Aufnahme ein Versuch, Double Out. Die Zahl bleibt stehen, bis sie gecheckt ist. Eingegeben wird nur „Check“ (mit wie vielen Darts) oder „Kein Check“, die Versuche je Zahl landen in der Statistik.</p></div>`,
+    wu: html`<div><label>Runden</label>${seg('rounds', [[10, '10'], [20, '20'], [30, '30']])}<p class="mut small">Der 1. Dart geht immer aufs Bull. Trifft er die 25 oder das Bull, gehen auch die anderen beiden auf die Mitte: 25 zählt 1, Bull 3 Punkte. Trifft er eine andere Zahl, geht der 2. Dart ins Triple und der 3. ins Doppel dieser Zahl: ein Treffer zählt 1 Punkt, beide zusammen 4. Trifft er kein Feld, bringt die Runde 0 Punkte.</p></div>`,
     hs: html`<div><label>Runden</label>${seg('rounds', [[10, '10'], [20, '20'], [30, '30'], [50, '50']])}</div>`,
   };
   const toggle = async (pid: string) => {
@@ -446,6 +455,7 @@ const pStats = (g: Game, sum: Record<string, Summary>, p: string) => {
   if (g.type === 'c80') return `${s.n} von ${s.total} · ${s.visits} Versuche`;
   if (isCo(g)) return `${s.checks} von ${s.att} gecheckt${s.checks ? ' · Ø ' + fmt(s.cDarts / s.checks, 1) + ' Darts' : ''}`;
   if (g.type === 'atw') return `Ø ${fmt(s.rounds ? s.pts / s.rounds : NaN, 2)} pro Runde · ${s.darts} Darts`;
+  if (g.type === 'wu') return `Ø ${fmt(s.rounds ? s.pts / s.rounds : NaN, 2)} pro Runde`;
   if (g.type === 'hs') return `Ø ${fmt(s.darts ? (s.pts / s.darts) * 3 : NaN)} · Runde ${s.rounds}/${(g.cfg as HsCfg).rounds}`;
   return `${s.hits} Treffer · ${s.darts} Darts`;
 };
@@ -473,6 +483,23 @@ function atwInput(g: Game) {
       <div class="hits atw">${btn(1, bull ? 'Bull' : 'Single')}${btn(2, bull ? 'Bullseye' : 'Doppel')}${bull ? nothing : btn(3, 'Triple')}<button @click=${() => addDart(g, 'M')}>Daneben<small>0 Punkte</small></button></div>`
     : html`<div class="hits five">${Array.from({ length: bull ? 7 : 10 }, (_, k) => html`<button @click=${() => push(g, atwVisit(g, k))}>${k}</button>`)}</div>
       <p class="mut small" style="text-align:center">Punkte dieser Aufnahme: ${bull ? 'Bull 1, Bullseye 2' : 'Single 1, Doppel 2, Triple 3'}</p>`}</div>`;
+}
+
+const wuAim = (d: Dart) => (d === 'S25' ? 'aufs Bull' : `${d[0] === 'T' ? 'Triple' : 'Doppel'} ${d.slice(1)}`);
+
+/** Warmup: Punkte der Runde oder Dart für Dart, das Ziel ergibt sich aus dem 1. Dart */
+function wuInput(g: Game) {
+  const s = wuState(g), cp = g.pids[s.turn], buf = g.buf ?? [], target = wuTarget(buf) ?? 'S25', bull = target === 'S25';
+  const btn = (d: Dart, l: string, sub: string) => html`<button @click=${() => addDart(g, d)}>${l}<small>${sub}</small></button>`;
+  const mid = html`${btn('S25', '25', points(1))}${btn('D25', 'Bull', points(3))}`;
+  return html`<div class="card"><div class="tgt wb"><div><div class="mut">${pname(cp)} wirft${g.inputMode === 'darts' ? ` Dart ${buf.length + 1} auf` : ' zuerst auf'}</div>
+      <div class="num">${bull ? 'Bull' : dartLabel(target)}</div><div class="mut">Runde ${s.players[cp].rounds + 1} von ${(g.cfg as WuCfg).rounds}</div></div>${targetBoard(target)}</div>
+    ${g.inputMode !== 'darts' ? html`<div class="hits wu">${WU_SCORES.map(k => html`<button @click=${() => push(g, wuVisit(g, k))}>${k}</button>`)}</div>
+      <p class="mut small" style="text-align:center">Punkte dieser Runde. Mitte: 25 zählt 1, Bull 3. Sonst Triple oder Doppel 1, beide zusammen 4.</p>`
+    : html`${slots(buf)}${buf.length ? html`<div class="hits atw">${bull ? mid : btn(target, 'Treffer', wuAim(target))}${btn('M', 'Daneben', 'kein Punkt')}</div>`
+      : html`<div class="hits atw">${mid}</div><p class="mut small" style="text-align:center">Oder welche Zahl hat der 1. Dart getroffen?</p>
+        <div class="dgrid wu">${Array.from({ length: 20 }, (_, i) => i + 1).map(n => html`<button @click=${() => addDart(g, 'S' + n)}>${n}</button>`)}
+          <button class="miss" @click=${() => addDart(g, 'M')}>Kein Feld getroffen</button></div>`}`}</div>`;
 }
 
 function hsInput(g: Game) {
@@ -565,7 +592,7 @@ function gameView(g: Game) {
   const switchMode = () => { g.inputMode = g.inputMode === 'darts' ? 'visit' : 'darts'; g.buf = []; t.inp = ''; setInputMode(g.inputMode); persist(g); };
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
   const bar = html`${tour ? html`<div class="lg">${tour.name} · Turnierspiel</div>` : nothing}
-    <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', E: 'Nur Single', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${hitNeed(g) > 1 ? ` · ${hitNeed(g)}×` : ''}${g.type === 'hs' ? ` · ${(g.cfg as HsCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
+    <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', E: 'Nur Single', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${hitNeed(g) > 1 ? ` · ${hitNeed(g)}×` : ''}${g.type === 'hs' || g.type === 'wu' ? ` · ${(g.cfg as HsCfg | WuCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
     ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' && g.type !== 'c80' && !boardActive(g) ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
       ${g.visits.length === 0 && g.pids.length > 1 ? html`<button title="Wer anfängt, solange noch nicht geworfen wurde" @click=${() => swapStarter(g)}>⇄ Anwurf tauschen</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div>`}</div>`;
@@ -619,16 +646,16 @@ function gameView(g: Game) {
         <div class="st">${pStats(g, sum, p)}</div></div>`;
     })}</div>`;
     inp = RO ? (nothing as any) : hsInput(g);
-  } else if (g.type === 'atw') {
-    const s = atwState(g), lead = Math.max(...g.pids.map(p => s.players[p].pts));
+  } else if (g.type === 'atw' || g.type === 'wu') {
+    const wu = g.type === 'wu', s = wu ? wuState(g) : atwState(g), N = wu ? (g.cfg as WuCfg).rounds : AT.length, lead = Math.max(...g.pids.map(p => s.players[p].pts));
     sb = html`<div class="sb">${g.pids.map((p, i) => {
-      const x = s.players[p], fin = x.rounds >= AT.length;
+      const x = s.players[p], fin = x.rounds >= N;
       return html`<div class="pc ${i === s.turn ? 'cur' : ''} ${fin ? 'out' : ''}"><div class="nm"><span>${pname(p)}</span><span>${x.pts === lead && x.pts > 0 ? '▲ vorn' : ''}</span></div>
-        <div class="big">${x.pts}</div><div class="co">${fin ? 'fertig' : `Ziel ${dartLabel('S' + AT[x.rounds]).replace('25', 'Bull')} · Runde ${x.rounds + 1}/${AT.length}`}</div>
+        <div class="big">${x.pts}</div><div class="co">${fin ? 'fertig' : `${wu ? '' : `Ziel ${dartLabel('S' + AT[x.rounds]).replace('25', 'Bull')} · `}Runde ${x.rounds + 1}/${N}`}</div>
         ${lastScores(g, p)}
         <div class="st">${pStats(g, sum, p)}</div></div>`;
     })}</div>`;
-    inp = RO ? (nothing as any) : atwInput(g);
+    inp = RO ? (nothing as any) : wu ? wuInput(g) : atwInput(g);
   } else if (g.type === 'cri') {
     const s = criState(g), buf = g.buf ?? [];
     const mk = (n: number) => ['', '/', 'X', '⊗'][n];

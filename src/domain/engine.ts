@@ -6,8 +6,7 @@ import { isBot } from './bot';
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, AtwSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary,
-} from './types';
+  AtcCfg, AtcSummary, AtwSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary, WuCfg, WuSummary } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
 export const CT = [20, 19, 18, 17, 16, 15, 25];
@@ -323,12 +322,15 @@ export function atcPer(g: Game, pid: string): [number, number, number][] | undef
 export interface AtwPlayer { pts: number; rounds: number; darts: number }
 export interface AtwState { players: Record<string, AtwPlayer>; turn: number; over: boolean; winner: string | null }
 
-/** Je Runde eine Aufnahme auf ein Feld (1–20, dann Bull), unabhängig von Treffern. Meiste Punkte gewinnt, bei Gleichstand niemand. */
-export function atwState(g: Game): AtwState {
+/** Je Runde eine Aufnahme auf ein Feld (1–20, dann Bull), unabhängig von Treffern. */
+export const atwState = (g: Game): AtwState => roundState(g, AT.length);
+
+/** Feste Rundenzahl, Punkte werden addiert. Meiste Punkte gewinnt, bei Gleichstand niemand. */
+function roundState(g: Game, rounds: number): AtwState {
   const players: Record<string, AtwPlayer> = {};
   g.pids.forEach(p => (players[p] = { pts: 0, rounds: 0, darts: 0 }));
   for (const v of g.visits) { const P = players[v.playerId]; P.pts += v.score; P.rounds++; P.darts += v.dartsThrown; }
-  const over = g.pids.every(p => players[p].rounds >= AT.length);
+  const over = g.pids.every(p => players[p].rounds >= rounds);
   const turn = over ? 0 : g.pids.reduce((b, p, i) => (players[p].rounds < players[g.pids[b]].rounds ? i : b), 0);
   const max = Math.max(...g.pids.map(p => players[p].pts)), best = g.pids.filter(p => players[p].pts === max);
   return { players, turn, over, winner: over && best.length === 1 ? best[0] : null };
@@ -351,6 +353,41 @@ export function atwVisit(g: Game, input: number | Dart[]): Visit {
  */
 export function upgradeGame(g: Game): Game {
   return g.type === 'atw' && 'hits' in g.cfg ? { ...g, type: 'atc' } : g;
+}
+
+// ======================================================================= Warmup
+
+export const wuState = (g: Game): AtwState => roundState(g, (g.cfg as WuCfg).rounds);
+
+/**
+ * Ziel des nächsten Darts: der 1. geht aufs Bull. Trifft er 25 oder Bull, gehen auch die anderen beiden dorthin, sonst der
+ * 2. ins Triple und der 3. ins Doppel der getroffenen Zahl. null = Runde vorbei (drei Darts, oder der 1. traf kein Feld)
+ */
+export function wuTarget(darts: Dart[]): Dart | null {
+  if (!darts.length) return 'S25';
+  const { n } = parseDart(darts[0]);
+  if (!n || darts.length >= 3) return null;
+  return n === 25 ? 'S25' : (darts.length === 1 ? 'T' : 'D') + n;
+}
+
+/** Punkte einer Runde: auf die Mitte 25 = 1 und Bull = 3 je Dart; sonst Triple oder Doppel allein 1, beide zusammen je 2 */
+export function wuPoints(darts: Dart[]): number {
+  if (!darts.length) return 0;
+  const { n } = parseDart(darts[0]);
+  if (n === 25) return darts.reduce((a, d) => a + (d === 'D25' ? 3 : d === 'S25' ? 1 : 0), 0);
+  const hits = n ? Number(darts[1] === 'T' + n) + Number(darts[2] === 'D' + n) : 0;
+  return hits === 2 ? 4 : hits;
+}
+
+/** Mögliche Punkte einer Runde (8 geht nicht) */
+export const WU_SCORES = [0, 1, 2, 3, 4, 5, 6, 7, 9];
+
+/** Runde aus Punkten oder Einzeldarts; trifft der 1. Dart kein Feld, ist sie damit zu Ende */
+export function wuVisit(g: Game, input: number | Dart[]): Visit {
+  const darts = Array.isArray(input) ? (input[0] === 'M' ? ['M'] : [...input]) : undefined;
+  const score = Array.isArray(input) ? wuPoints(input) : input;
+  if (!WU_SCORES.includes(score)) throw new Error(`${score} Punkte sind hier nicht möglich`);
+  return { seq: nextSeq(g), playerId: currentPlayer(g), leg: 0, score, darts, dartsThrown: darts?.length ?? 3, doubleDarts: 0, bust: false, finish: false };
 }
 
 // ======================================================================= Highscore
@@ -476,6 +513,7 @@ export function currentPlayer(g: Game): string {
   if (g.type === 'cri') return g.pids[criState(g).turn];
   if (g.type === 'hs') return g.pids[hsState(g).turn];
   if (g.type === 'atw') return g.pids[atwState(g).turn];
+  if (g.type === 'wu') return g.pids[wuState(g).turn];
   if (isCo(g)) return g.pids[coState(g).turn];
   if (g.type === 'c80') return g.pids[c80State(g).turn];
   return g.pids[hitState(g).turn];
@@ -486,6 +524,7 @@ export function winnerOf(g: Game): string | null {
   if (g.type === 'cri') return criState(g).winner;
   if (g.type === 'hs') return hsState(g).winner;
   if (g.type === 'atw') return atwState(g).winner;
+  if (g.type === 'wu') return wuState(g).winner;
   if (isCo(g)) return coState(g).winner;
   if (g.type === 'c80') return c80State(g).winner;
   return hitState(g).winner;
@@ -520,6 +559,7 @@ export function summarize(g: Game): Record<string, Summary> {
     const s = atwState(g);
     return Object.fromEntries(g.pids.map(p => [p, { ...s.players[p], per: g.visits.filter(v => v.playerId === p).map((v, i): [number, number] => [AT[i], v.score]) } satisfies AtwSummary]));
   }
+  if (g.type === 'wu') return wuState(g).players satisfies Record<string, WuSummary>;
   const s = hitState(g);
   if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0, need: hitNeed(g), v: (g.cfg as AtcCfg).v, per: atcPer(g, p) } satisfies AtcSummary]));
   return Object.fromEntries(g.pids.map(p => [p, { score: Math.max(0, s.players[p].score), hits: s.players[p].hits, darts: s.players[p].darts, out: s.players[p].out ? 1 : 0 } satisfies BobSummary]));

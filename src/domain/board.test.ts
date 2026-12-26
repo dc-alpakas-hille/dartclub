@@ -114,6 +114,8 @@ describe('Board: Aufnahme buchen', () => {
     expect(asHits(game('atc', { v: 'E' }), ['T1', 'S1', 'D2'])).toEqual(['M', 'S1', 'M']);
   });
   it('Around the World: nur das Feld der Runde bringt Punkte', () => {
+    expect(boardVisit(game('wu', { rounds: 10 }), ['T7', 'T7', 'D7'])).toMatchObject({ score: 4, dartsThrown: 3 });
+    expect(boardVisit(game('wu', { rounds: 10 }), ['S25', 'D25'])).toMatchObject({ score: 4, darts: ['S25', 'D25', 'M'] });
     expect(boardVisit(game('atw', {}), ['T1', 'S20'])).toMatchObject({ score: 3, darts: ['T1', 'S20', 'M'] });
   });
   it("Bob's 27: alle drei Darts auf dasselbe Doppel", () => {

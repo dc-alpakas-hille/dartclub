@@ -1,4 +1,4 @@
-import { atcAt, atwVisit, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, hsVisit, isCo, singleOnly, x01EvalDarts, x01VisitFromDarts } from './engine';
+import { atcAt, atwVisit, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, hsVisit, isCo, singleOnly, wuVisit, x01EvalDarts, x01VisitFromDarts } from './engine';
 import { parseDart } from './darts';
 import type { Dart, Game, Visit } from './types';
 
@@ -138,6 +138,7 @@ export function boardVisit(g: Game, darts: Dart[]): Visit {
   if (g.type === 'cri') return criVisit(g, full);
   if (g.type === 'hs') return hsVisit(g, full);
   if (g.type === 'atw') return atwVisit(g, full);
+  if (g.type === 'wu') return wuVisit(g, full);
   if (g.type === 'atc' || g.type === 'bob') return hitVisit(g, asHits(g, full));
   if (g.type === 'x01' || isCo(g) || g.type === 'c80') {
     // Nach Check oder Überwerfen geworfene Darts zählen nicht mehr
@@ -149,7 +150,7 @@ export function boardVisit(g: Game, darts: Dart[]): Visit {
 
 /**
  * Ansage nach der Aufnahme: Punkte bzw. 'bust', null = nichts ansagen.
- * Nur wo Punkte geworfen werden, also nicht bei Cricket, Around the Clock, Around the World und Bob's 27.
+ * Nur wo Punkte geworfen werden, also nicht bei Cricket, Around the Clock, Around the World, Bob's 27 und Warmup.
  */
 export function visitCall(g: Game, v: Visit): string | null {
   if (!v.dartsThrown || !(g.type === 'x01' || isCo(g) || g.type === 'hs' || (g.type === 'c80' && v.darts))) return null;
