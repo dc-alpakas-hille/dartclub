@@ -410,7 +410,7 @@ textarea{width:100%;font:inherit;padding:8px 10px;border-radius:10px;border:1px 
 .bnote{padding:8px 12px;margin-bottom:8px;border-radius:10px;border:1px solid var(--line);background:var(--as);font-size:14px}
 .binp{display:flex;flex-direction:column;min-height:0;min-width:0}.binp>.inp{flex:1}
 
-.bnote button{min-height:36px;margin:4px 6px 0 0;padding:0 12px}.bopt{margin-top:8px}
+.bnote button{min-height:36px;margin:4px 6px 0 0;padding:0 12px}.bopt{margin-top:8px}.recog{margin-top:10px}.recog b{font-size:22px}
 /* Board von vorne; beim Korrigieren wird der Platz für die Felder gebraucht */
 .bview{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px;min-height:0}
 .bview svg,.bview board-live{display:block;width:100%;max-height:60vh;aspect-ratio:1;min-height:0}

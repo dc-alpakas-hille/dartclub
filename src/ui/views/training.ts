@@ -14,10 +14,11 @@ import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
-import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
+import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, recog, recogGame, recogPct, reopen, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
 import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, setVoiceLang, startDetection, starting, voiceLang, type BoardOpts } from '../../data/board';
 import { say, warmVoice, type VoiceLang } from '../../lib/voice';
 import { ALIGN_NAMES, ALIGN_TO, homography, type Pt } from '../../domain/homography';
+import { addRecog, recogStat } from '../../data/recog';
 import { getAlign, setAlign } from '../boardlive';
 import { targetBoard, targetFrame } from '../target';
 import { fmt, uuid } from '../../lib/util';
@@ -109,7 +110,11 @@ function undo(g: Game) {
   while (g.visits.length && isBot(g.visits[g.visits.length - 1].playerId)) g.visits.pop();
   const v = g.visits.pop();
   if (!v) { toast('Nichts rückgängig zu machen'); return persist(g); }
-  if (v.darts && v.darts.length) g.buf = atBoard ? [...v.darts] : v.darts.slice(0, -1);
+  // Erkennungsquote: die Aufnahme zählt erst wieder, wenn sie korrigiert gebucht ist
+  const at = g.visits.length, reads = g.reads?.[at];
+  if (reads) { addRecog(recog(reads), -1); delete g.reads![at]; }
+  if (atBoard && reads) { reopen((g.board ??= newTurn()), reads, v.darts?.length ?? 0); g.buf = shownDarts(g, g.board); }
+  else if (v.darts && v.darts.length) g.buf = atBoard ? [...v.darts] : v.darts.slice(0, -1);
   T().inp = '';
   persist(g);
 }
@@ -163,6 +168,8 @@ const syncBuf = (g: Game) => { g.buf = shownDarts(g, g.board!); announce(g, turn
 function commitBoard(g: Game) {
   const v = boardVisit(g, g.board!.entries.map(e => e.d));
   T().fix = null;
+  const reads = g.board!.entries;
+  if (reads.length) { (g.reads ??= {})[g.visits.length] = reads; addRecog(recog(reads)); }
   push(g, v);
 }
 
@@ -266,6 +273,19 @@ const boardOptions = () => html`<div class="seg sel bopt">${OPT.map(([k, l]) => 
   ${boardOpts.voice ? html`<div class="seg sel bopt" role="group" aria-label="Stimme der Ansage">${VOICES.map(([k, l]) => html`<button class=${voiceLang === k ? 'on' : ''} aria-pressed=${voiceLang === k}
     @click=${() => { setVoiceLang(k); void say('180', k); rerender(); }}>${l}</button>`)}</div>` : nothing}
   <p class="mut small">${boardOpts.auto ? 'Ist OpenDarts beim Spielstart angehalten, fragt die App kurz, ob das Board leer ist, und startet es.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
+
+/** Erkennungsquote auf diesem Gerät */
+function recogCard() {
+  const { all, today, since } = recogStat();
+  if (!all.n) return html`<p class="mut small">Erkennungsquote: erscheint nach der ersten Aufnahme am Board.</p>`;
+  const p = recogPct(all);
+  return html`<div class="recog"><b>${p.ok}</b> erkannt · Fehlerquote ${p.bad}
+    <p class="mut small">${all.bad} von ${all.n} Darts korrigiert, nachgetragen oder nicht lesbar, seit ${new Date(since + 'T12:00').toLocaleDateString('de-DE')}.${today.n > 0 ? ` Heute: ${recogPct(today).ok} von ${today.n} Darts erkannt.` : ''}</p></div>`;
+}
+const recogLine = (g: Game) => {
+  const r = recogGame(g);
+  return r.n ? html`<p class="mut small">🎯 Erkennung in diesem Spiel: ${recogPct(r).ok} (${r.bad} von ${r.n} Darts falsch oder nicht erkannt)</p>` : nothing;
+};
 
 function boardInput(g: Game) {
   const t = T(), cp = currentPlayer(g), turn = (g.board ??= newTurn());
@@ -397,7 +417,7 @@ function setupView() {
         <button class=${board.on ? 'on' : ''} @click=${() => { setBoard(true); rerender(); }}>🎯 OpenDarts</button></div>
         ${board.on ? board.link === 'ready' ? html`<p class="mut small">Board verbunden. Die Darts werden im Training automatisch eingetragen.</p>` : boardNote()
           : html`<p class="mut small">Nur für den Rechner am Board, auf dem OpenDarts läuft. Gilt für dieses Gerät, Turniere bleiben unverändert.</p>`}
-        ${board.on ? boardOptions() : nothing}</div>
+        ${board.on ? html`${boardOptions()}${recogCard()}` : nothing}</div>
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
@@ -686,6 +706,7 @@ function resultView() {
     ${gameTable(g, win, pname)}
     ${g.type === 'x01' ? x01Report(g, p => pname(p), Math.max(1, Math.round((Date.now() - Date.parse(g.startedAt)) / 60000))) : nothing}
     ${g.type === 'c80' ? c80Tries(g, pname) : g.type === 'atc' ? atcTries(g, pname) : nothing}
+    ${recogLine(g)}
     <div class="rs" style="margin-top:14px">
       ${g.tournament ? html`<button class="pri" @click=${() => { U.result = null; U.tv = g.tournament!.id; if (location.hash.slice(1) === 'turniere') rerender(); else location.hash = 'turniere'; }}>Zurück zum Turnier</button>`
         : html`<button class="pri" @click=${() => startGame(g.type, g.cfg, nextOrder(g.pids), undefined, g.stats !== false)}>Nochmal${g.pids.length > 1 ? ` · ${pname(nextOrder(g.pids)[0])} fängt an` : ''}</button>
