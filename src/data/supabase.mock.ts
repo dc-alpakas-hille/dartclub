@@ -165,6 +165,7 @@ class Query implements PromiseLike<any> {
       if (!isMember()) return ok([]);
       let rows = t.filter(r => this.filters.every(f => f(r)));
       if (this.table === 'players') rows = rows.filter(r => !r.owner || r.owner === curPlayer()?.id);
+      if (this.table === 'board_recog') rows = rows.filter(r => r.account === session!.uid);
       if (this.table === 'autodarts_games') rows = rows.filter(r => !hidden(r.player_id, 'hide_autodarts'));
       if (this.table === 'game_players' || this.table === 'visits') rows = rows.filter(rowVisible);
       if (this.table === 'games') rows = rows.filter(g => { const ps = DB.game_players.filter(x => x.game_id === g.id); return !ps.length || ps.some(rowVisible); });
@@ -180,7 +181,8 @@ class Query implements PromiseLike<any> {
     if (adminTables.includes(this.table) && !isAdmin()) return err('Keine Berechtigung (RLS)', '42501');
     if (!isMember()) return err('Keine Berechtigung (RLS)', '42501');
     if (this.op === 'upsert') {
-      const keys = this.table === 'tournament_results' ? ['tournament_id', 'match_key'] : this.table === 'team_members' ? ['team_id', 'player_id'] : ['id'];
+      const keys = this.table === 'tournament_results' ? ['tournament_id', 'match_key'] : this.table === 'team_members' ? ['team_id', 'player_id'] : this.table === 'board_recog' ? ['account', 'rig', 'day'] : ['id'];
+      if (this.table === 'board_recog') this.payload = { account: session.uid, ...this.payload };
       const i = t.findIndex(r => keys.every(k => r[k] === this.payload[k]));
       if (i >= 0) t[i] = { ...t[i], ...this.payload }; else t.push({ ...this.payload });
     } else if (this.op === 'update') {

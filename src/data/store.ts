@@ -12,6 +12,7 @@ import type { Appearance, RuleCtx } from '../domain/rules';
 import { botName, isBot } from '../domain/bot';
 import type { Game, GameType, Summary, X01Summary } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
+import { syncRecog } from './recog';
 import { invoke, sb } from './supabase';
 import { backoff, classify } from '../lib/net';
 
@@ -335,6 +336,7 @@ async function loadSnapshots() {
 
 const loaders: Record<string, () => Promise<void>> = {
   live: loadLive, players: loadPlayers, matches: loadMatches, games: loadGames, tournaments: loadTournaments, teams: loadTeams, snapshots: loadSnapshots,
+  recog: () => syncRecog().catch(() => {}),
 };
 /**
  * Noch nicht hochgeladene eigene Änderungen nach dem Laden wieder anwenden. Sonst würde z. B. ein gerade
@@ -386,7 +388,7 @@ const doRefresh = debounce(async () => {
 export const refresh = (part: keyof typeof loaders) => { pendingRefresh.add(part); doRefresh(); };
 
 export async function loadAll() {
-  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {}), loadLive().catch(() => {})]);
+  await Promise.all([loadTeams(), loadPlayers(), loadMatches(), loadGames(), loadTournaments(), loadSnapshots().catch(() => {}), loadLive().catch(() => {}), syncRecog().catch(() => {})]);
   S.loadedAt = new Date().toISOString();
   reapplyPending();
   emit();
