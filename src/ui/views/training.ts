@@ -3,10 +3,10 @@ import { html, nothing, svg, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
-  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf, WU_SCORES, wuPoints, wuState, wuTarget, wuVisit,
+  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf, wuHits, wuPoints, wuState, wuTarget, wuVisit,
   DD_UNKNOWN, doubleRange, liveDarts, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
-import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, WuCfg, X01Cfg, X01Summary } from '../../domain/types';
+import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, WuCfg, WuHits, X01Cfg, X01Summary } from '../../domain/types';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
 import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName, setCur } from '../../data/store';
 
@@ -302,7 +302,7 @@ function boardInput(g: Game) {
   const sum = E.reduce((a, x) => a + dartValue(x.d), 0);
   const wu = g.type === 'wu' ? wuTarget(E.map(x => x.d)) : null;
   const line = E.some(x => x.unread) ? 'Dart nicht erkannt: bitte antippen' : !n ? 'Bereit, wirf!'
-    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : g.type === 'wu' ? `${points(wuPoints(E.map(x => x.d)))}${wu ? ` · jetzt ${wuAim(wu)}` : ''}` : `Aufnahme ${sum}${e && liveDarts(g).length ? ` · Rest ${e.rest}` : ''}`;
+    : e?.state === 'finish' ? 'Check! Darts ziehen' : e?.state === 'bust' ? 'Überworfen! Darts ziehen' : g.type === 'atc' || g.type === 'bob' ? `${bufHits(g)} Treffer` : g.type === 'atw' ? points(atwBuf(g, E.map(x => x.d))) : g.type === 'wu' ? `${points(wuPoints(wuHits(E.map(x => x.d))))}${wu ? ` · jetzt ${wuAim(wu)}` : ''}` : `Aufnahme ${sum}${e && liveDarts(g).length ? ` · Rest ${e.rest}` : ''}`;
   const put = (d: Dart) => { setEntry(turn, fix!, d); t.fix = null; syncBuf(g); };
   return html`<div class="card inp"><div class="mut small">${pname(cp)} wirft · 🎯 Board</div>
     <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => { const x = E[i]; return html`<button class="${x ? 'in' : ''} ${x?.unread ? 'bad' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
@@ -487,15 +487,33 @@ function atwInput(g: Game) {
 
 const wuAim = (d: Dart) => (d === 'S25' ? 'aufs Bull' : `${d[0] === 'T' ? 'Triple' : 'Doppel'} ${d.slice(1)}`);
 
-/** Warmup: Punkte der Runde oder Dart für Dart, das Ziel ergibt sich aus dem 1. Dart */
+/** Warmup von Hand: wie oft 25 und Bull bzw. Triple und Doppel getroffen, die Punkte rechnet die App */
+function wuCount(g: Game) {
+  const t = T(), key = `${g.id}:${g.visits.length}`;
+  if (t.wu?.key !== key) t.wu = { key, h: { s25: 0, bull: 0, t: 0, d: 0 } };
+  const h = t.wu.h as WuHits;
+  const set = (k: keyof WuHits, n: number) => {
+    h[k] = n;
+    // Unmögliches gar nicht erst zulassen: Mitte oder Triple/Doppel, zusammen höchstens drei Darts auf die Mitte
+    if (n && (k === 's25' || k === 'bull')) { h.t = h.d = 0; const o = k === 'bull' ? 's25' : 'bull'; h[o] = Math.min(h[o], 3 - n); }
+    else if (n) h.s25 = h.bull = 0;
+    rerender();
+  };
+  const row = (k: keyof WuHits, l: string, max: number) => html`<b>${l}</b><div class="wun" role="group" aria-label=${l}>${Array.from({ length: max + 1 }, (_, n) =>
+    html`<button class=${h[k] === n ? 'on' : ''} aria-pressed=${h[k] === n} @click=${() => set(k, n)}>${n}</button>`)}</div>`;
+  return html`<div class="wuc"><p class="mut small">1. Dart in der Mitte: Treffer aller drei Darts</p>${row('s25', '25', 3)}${row('bull', 'Bull', 3)}
+      <p class="mut small">1. Dart auf einer anderen Zahl</p>${row('t', 'Triple', 1)}${row('d', 'Doppel', 1)}</div>
+    <button class="pri wide" @click=${() => push(g, wuVisit(g, { ...h }))}>Runde eintragen · ${points(wuPoints(h))}</button>`;
+}
+
+/** Warmup: Treffer der Runde oder Dart für Dart, das Ziel ergibt sich aus dem 1. Dart */
 function wuInput(g: Game) {
   const s = wuState(g), cp = g.pids[s.turn], buf = g.buf ?? [], target = wuTarget(buf) ?? 'S25', bull = target === 'S25';
   const btn = (d: Dart, l: string, sub: string) => html`<button @click=${() => addDart(g, d)}>${l}<small>${sub}</small></button>`;
   const mid = html`${btn('S25', '25', points(1))}${btn('D25', 'Bull', points(3))}`;
   return html`<div class="card"><div class="tgt wb"><div><div class="mut">${pname(cp)} wirft${g.inputMode === 'darts' ? ` Dart ${buf.length + 1} auf` : ' zuerst auf'}</div>
       <div class="num">${bull ? 'Bull' : dartLabel(target)}</div><div class="mut">Runde ${s.players[cp].rounds + 1} von ${(g.cfg as WuCfg).rounds}</div></div>${targetBoard(target)}</div>
-    ${g.inputMode !== 'darts' ? html`<div class="hits wu">${WU_SCORES.map(k => html`<button @click=${() => push(g, wuVisit(g, k))}>${k}</button>`)}</div>
-      <p class="mut small" style="text-align:center">Punkte dieser Runde. Mitte: 25 zählt 1, Bull 3. Sonst Triple oder Doppel 1, beide zusammen 4.</p>`
+    ${g.inputMode !== 'darts' ? wuCount(g)
     : html`${slots(buf)}${buf.length ? html`<div class="hits atw">${bull ? mid : btn(target, 'Treffer', wuAim(target))}${btn('M', 'Daneben', 'kein Punkt')}</div>`
       : html`<div class="hits atw">${mid}</div><p class="mut small" style="text-align:center">Oder welche Zahl hat der 1. Dart getroffen?</p>
         <div class="dgrid wu">${Array.from({ length: 20 }, (_, i) => i + 1).map(n => html`<button @click=${() => addDart(g, 'S' + n)}>${n}</button>`)}

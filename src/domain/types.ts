@@ -38,6 +38,7 @@ export interface Visit {
   bust: boolean;
   finish: boolean;
   restBefore?: number;
+  /** ATC/ATW/Bob: Zielfeld-Index, C80: Zahl, Warmup: Treffer der Runde (wuUnpack) */
   target?: number;
 }
 
@@ -79,7 +80,10 @@ export interface AtcSummary { hits: number; darts: number; fin: number; need?: n
 /** Around the World: Punkte (Single 1, Doppel 2, Triple 3) aus rounds Runden */
 /** per = Punkte je Zahl [Zahl, Punkte] */
 export interface AtwSummary { pts: number; darts: number; rounds: number; per?: [number, number][] }
-export interface WuSummary { pts: number; darts: number; rounds: number }
+/** Treffer einer Warmup-Runde: Darts in 25 und Bull, Triple und Doppel je 0 oder 1 */
+export interface WuHits { s25: number; bull: number; t: number; d: number }
+/** n25/nBull/nT/nD = gezählte Treffer im ganzen Spiel */
+export interface WuSummary { pts: number; darts: number; rounds: number; n25: number; nBull: number; nT: number; nD: number }
 export interface BobSummary { score: number; hits: number; darts: number; out: number }
 /** pts/darts wie bei X01, damit der 3-Dart-Ø gleich berechnet wird */
 /** n60 = 60–79, n80 = 80–99 Punkte (fehlen bei älteren Spielen → zählen als 0) */

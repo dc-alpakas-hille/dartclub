@@ -434,7 +434,9 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
 }
 
 .hits.five{grid-template-columns:repeat(5,minmax(0,1fr))}.hits.five button{min-height:60px}
-.hits.wu{grid-template-columns:repeat(3,minmax(0,1fr))}.hits.wu button{min-height:56px}.dgrid.wu .miss{grid-column:1/-1}.dgrid.wu button:nth-last-child(2){grid-column:auto}
+.wuc{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 14px;margin-bottom:12px}.wuc p{grid-column:1/-1;margin:4px 0 0}.wuc b{font-size:18px}
+.wun{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.wun button{min-height:48px;font:700 24px "Barlow Condensed","Arial Narrow",system-ui,sans-serif}.wun button.on{background:var(--k);color:var(--ab);border-color:var(--k)}
+.dgrid.wu .miss{grid-column:1/-1}.dgrid.wu button:nth-last-child(2){grid-column:auto}
 .hits.atw{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}.hits.atw button{font-size:26px;line-height:1.1}.hits.atw small{display:block;font:400 13px system-ui,sans-serif;color:var(--mut)}
 /* Bob's 27: Punktestand so groß, wie die Karte es zulässt */
 .pc.bob{container-type:inline-size;min-width:0}.pc.bob .nm span+span{font-size:12px;font-weight:600;color:var(--mut)}

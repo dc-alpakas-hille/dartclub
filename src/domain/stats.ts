@@ -122,6 +122,8 @@ export function kpis(type: GameType, l: Rec[], fmt: (n: number, d?: number) => s
     return [
       k('Punkte pro Runde', fmt(sumOf(l, 'pts') / sumOf(l, 'rounds'), 2)),
       game('Beste Partie', best),
+      k('25 / Bull', `${sumOf(l, 'n25')} / ${sumOf(l, 'nBull')}`),
+      k('Triple / Doppel', `${sumOf(l, 'nT')} / ${sumOf(l, 'nD')}`),
       k('Partien', String(l.length)),
     ];
   }

@@ -6,7 +6,7 @@ import { isBot } from './bot';
 import { checkoutRoute, onDouble } from './checkout';
 import { parseDart, validVisitScore } from './darts';
 import type {
-  AtcCfg, AtcSummary, AtwSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary, WuCfg, WuSummary } from './types';
+  AtcCfg, AtcSummary, AtwSummary, BobSummary, C80Cfg, C80Summary, CoCfg, CoSummary, CriCfg, CriSummary, Dart, Game, HsCfg, HsSummary, Summary, Visit, X01Cfg, X01Summary, WuCfg, WuHits, WuSummary } from './types';
 
 export const AT = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
 export const CT = [20, 19, 18, 17, 16, 15, 25];
@@ -370,24 +370,26 @@ export function wuTarget(darts: Dart[]): Dart | null {
   return n === 25 ? 'S25' : (darts.length === 1 ? 'T' : 'D') + n;
 }
 
-/** Punkte einer Runde: auf die Mitte 25 = 1 und Bull = 3 je Dart; sonst Triple oder Doppel allein 1, beide zusammen je 2 */
-export function wuPoints(darts: Dart[]): number {
-  if (!darts.length) return 0;
-  const { n } = parseDart(darts[0]);
-  if (n === 25) return darts.reduce((a, d) => a + (d === 'D25' ? 3 : d === 'S25' ? 1 : 0), 0);
-  const hits = n ? Number(darts[1] === 'T' + n) + Number(darts[2] === 'D' + n) : 0;
-  return hits === 2 ? 4 : hits;
+/** Treffer einer Runde: Darts in 25 und Bull (nur wenn der 1. Dart die Mitte traf), sonst Triple und Doppel der getroffenen Zahl */
+export function wuHits(darts: Dart[]): WuHits {
+  const n = darts.length ? parseDart(darts[0]).n : 0, c = (d: Dart) => darts.filter(x => x === d).length;
+  if (n === 25) return { s25: c('S25'), bull: c('D25'), t: 0, d: 0 };
+  return { s25: 0, bull: 0, t: Number(n > 0 && darts[1] === 'T' + n), d: Number(n > 0 && darts[2] === 'D' + n) };
 }
 
-/** Mögliche Punkte einer Runde (8 geht nicht) */
-export const WU_SCORES = [0, 1, 2, 3, 4, 5, 6, 7, 9];
+/** 25 = 1 und Bull = 3 je Dart; Triple oder Doppel allein 1, beide zusammen je 2 */
+export const wuPoints = (h: WuHits) => h.s25 + 3 * h.bull + (h.t && h.d ? 4 : h.t + h.d);
 
-/** Runde aus Punkten oder Einzeldarts; trifft der 1. Dart kein Feld, ist sie damit zu Ende */
-export function wuVisit(g: Game, input: number | Dart[]): Visit {
+/** Treffer als Zahl für Visit.target, damit sie auch ohne Einzeldarts gespeichert sind: 25 + 4 × Bull + 16 × Triple + 32 × Doppel */
+const wuPack = (h: WuHits) => h.s25 + 4 * h.bull + 16 * h.t + 32 * h.d;
+export const wuUnpack = (x = 0): WuHits => ({ s25: x & 3, bull: (x >> 2) & 3, t: (x >> 4) & 1, d: (x >> 5) & 1 });
+
+/** Runde aus der Zahl der Treffer oder aus Einzeldarts; trifft der 1. Dart kein Feld, ist sie damit zu Ende */
+export function wuVisit(g: Game, input: WuHits | Dart[]): Visit {
   const darts = Array.isArray(input) ? (input[0] === 'M' ? ['M'] : [...input]) : undefined;
-  const score = Array.isArray(input) ? wuPoints(input) : input;
-  if (!WU_SCORES.includes(score)) throw new Error(`${score} Punkte sind hier nicht möglich`);
-  return { seq: nextSeq(g), playerId: currentPlayer(g), leg: 0, score, darts, dartsThrown: darts?.length ?? 3, doubleDarts: 0, bust: false, finish: false };
+  const h = Array.isArray(input) ? wuHits(input) : input, mid = h.s25 + h.bull;
+  if (Object.values(h).some(x => !Number.isInteger(x) || x < 0) || mid > 3 || h.t > 1 || h.d > 1 || (mid && h.t + h.d)) throw new Error('Diese Treffer sind in einer Runde nicht möglich');
+  return { seq: nextSeq(g), playerId: currentPlayer(g), leg: 0, score: wuPoints(h), darts, dartsThrown: darts?.length ?? 3, doubleDarts: 0, bust: false, finish: false, target: wuPack(h) };
 }
 
 // ======================================================================= Highscore
@@ -559,7 +561,13 @@ export function summarize(g: Game): Record<string, Summary> {
     const s = atwState(g);
     return Object.fromEntries(g.pids.map(p => [p, { ...s.players[p], per: g.visits.filter(v => v.playerId === p).map((v, i): [number, number] => [AT[i], v.score]) } satisfies AtwSummary]));
   }
-  if (g.type === 'wu') return wuState(g).players satisfies Record<string, WuSummary>;
+  if (g.type === 'wu') {
+    const s = wuState(g);
+    return Object.fromEntries(g.pids.map(p => {
+      const hs = g.visits.filter(v => v.playerId === p).map(v => wuUnpack(v.target)), n = (k: keyof WuHits) => hs.reduce((a, h) => a + h[k], 0);
+      return [p, { ...s.players[p], n25: n('s25'), nBull: n('bull'), nT: n('t'), nD: n('d') } satisfies WuSummary];
+    }));
+  }
   const s = hitState(g);
   if (g.type === 'atc') return Object.fromEntries(g.pids.map(p => [p, { hits: s.players[p].hits, darts: s.players[p].darts, fin: s.players[p].done ? 1 : 0, need: hitNeed(g), v: (g.cfg as AtcCfg).v, per: atcPer(g, p) } satisfies AtcSummary]));
   return Object.fromEntries(g.pids.map(p => [p, { score: Math.max(0, s.players[p].score), hits: s.players[p].hits, darts: s.players[p].darts, out: s.players[p].out ? 1 : 0 } satisfies BobSummary]));
