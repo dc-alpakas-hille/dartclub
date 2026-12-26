@@ -34,7 +34,8 @@ class BoardLive extends HTMLElement {
     this.img.draggable = false;
     this.img.onload = () => this.fit();
     this.img.onerror = () => { if (this.img.getAttribute('src')) { this.stop(); this.retry = setTimeout(() => this.play(), 4000); } };
-    if (!this.img.isConnected) this.append(this.img, this.canvas);
+    // Ganz nach vorn: den Zielrahmen dahinter verwaltet lit, und verschwindet er, entfernt lit alles bis zum Ende des Elements
+    if (this.img.parentNode !== this) this.prepend(this.img, this.canvas);
     this.size.observe(this);
     document.addEventListener('visibilitychange', this.vis);
     this.play();
