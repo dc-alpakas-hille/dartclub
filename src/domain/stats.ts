@@ -1,5 +1,6 @@
 /** Statistik aus gespeicherten Spielzusammenfassungen. */
 import type { AtcSummary, AtwSummary, BobSummary, C80Summary, CoSummary, CriSummary, GameType, HsSummary, Summary, WuSummary, X01Summary } from './types';
+import { addDays, parseYmd } from '../lib/util';
 
 /** Herkunft: Training und Turniere in der App, Liga aus 3K, Autodarts (vom Spieler verbunden) */
 export type Source = 'train' | 'tour' | 'liga' | 'auto';
@@ -192,4 +193,16 @@ export function atwNumbers(l: Rec[]): AtwNum[] {
     m.set(n, x);
   }
   return [...m.values()].sort((a, b) => a.n - b.n);
+}
+
+/** Geworfene Darts eines Spiels aus der Zusammenfassung; Cricket speichert nur Runden zu je drei Darts */
+export const dartsIn = (type: GameType, s: Summary): number => (type === 'cri' ? ((s as CriSummary).rounds || 0) * 3 : (s as { darts?: number }).darts || 0);
+
+/** Darts eines Spiels (oder Ligaspieltags) an einem Tag */
+export interface Thrown { date: string; darts: number; source: Source }
+export type PeriodKey = 'day' | 'week' | 'month' | 'year' | 'all';
+/** Darts je Zeitraum nach dem Kalender (Woche ab Montag); now = heutiges Datum YYYY-MM-DD */
+export function dartsByPeriod(l: Thrown[], now: string): Record<PeriodKey, number> {
+  const from: Record<PeriodKey, string> = { day: now, week: addDays(now, -((parseYmd(now).getDay() + 6) % 7)), month: now.slice(0, 8) + '01', year: now.slice(0, 5) + '01-01', all: '' };
+  return Object.fromEntries((Object.keys(from) as PeriodKey[]).map(k => [k, l.reduce((a, t) => a + (t.date >= from[k] ? t.darts : 0), 0)])) as Record<PeriodKey, number>;
 }
