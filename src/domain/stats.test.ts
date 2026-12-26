@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bands, sumBands } from '../../supabase/functions/_shared/bands';
-import { gamesIn, highPerGame, kpis, markedLeg, type Rec } from './stats';
+import { dartsByPeriod, dartsIn, gamesIn, highPerGame, kpis, markedLeg, type Rec } from './stats';
 
 const fmt = (n: number, d = 1) => n.toFixed(d);
 const best = (type: 'hs' | 'cri', l: Rec[]) => kpis(type, l, fmt).find(k => k.label === 'Beste Partie')!;
@@ -78,5 +78,26 @@ describe('60+ und 80+ aus den Aufnahmen von 3K und Autodarts', () => {
   it('Spieltag: Summe nur, wenn alle Spiele Aufnahmen haben', () => {
     expect(sumBands([{ n60: 1, n80: 2 }, { n60: 3, n80: 0 }])).toEqual({ n60: 4, n80: 2 });
     expect(sumBands([{ n60: 1, n80: 2 }, {}])).toEqual({});
+  });
+});
+
+describe('Geworfene Darts', () => {
+  const t = (date: string, darts: number) => ({ date, darts, source: 'train' as const });
+  it('zählt nach dem Kalender, die Woche beginnt am Montag', () => {
+    // 26.12.2026 ist ein Samstag, die Woche beginnt am 21.12.
+    const l = [t('2026-12-26', 30), t('2026-12-21', 20), t('2026-12-20', 9), t('2026-12-01', 6), t('2026-11-30', 3), t('2026-01-01', 2), t('2025-12-31', 1)];
+    expect(dartsByPeriod(l, '2026-12-26')).toEqual({ day: 30, week: 50, month: 65, year: 70, all: 71 });
+  });
+  it('Sonntag gehört zur laufenden Woche, Montag beginnt eine neue', () => {
+    const l = [t('2026-12-21', 5), t('2026-12-27', 7)];
+    expect(dartsByPeriod(l, '2026-12-27').week).toBe(12);
+    expect(dartsByPeriod(l, '2026-12-28')).toMatchObject({ day: 0, week: 0, month: 12 });
+  });
+  it('Woche über den Jahreswechsel', () => {
+    expect(dartsByPeriod([t('2026-12-31', 9), t('2027-01-01', 3)], '2027-01-01')).toEqual({ day: 3, week: 12, month: 3, year: 3, all: 12 });
+  });
+  it('Cricket: drei Darts je Runde, sonst die gespeicherte Zahl', () => {
+    expect(dartsIn('cri', { marks: 12, rounds: 8, pts: 40 })).toBe(24);
+    expect(dartsIn('bob', { score: 0, hits: 1, darts: 27, out: 1 })).toBe(27);
   });
 });

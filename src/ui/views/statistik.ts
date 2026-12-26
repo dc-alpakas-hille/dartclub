@@ -1,10 +1,10 @@
 import { html, nothing } from 'lit-html';
-import { METRIC, atcNumbers, atwNumbers, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type Rec, type Source } from '../../domain/stats';
+import { METRIC, atcNumbers, atwNumbers, dartsByPeriod, dartsIn, markedLeg, avg3, c80Numbers, coParts, coRate, gamesIn, highPerGame, kpis, regression, sumOf, type Kpi, type LegMark, type PeriodKey, type Rec, type Source, type Thrown } from '../../domain/stats';
 import type { AtcSummary, GameType, X01Summary } from '../../domain/types';
 import { S, active, deleteGame, inClubLists, inNormalStats, isAdmin, loadGameDetail, me, ownPlayers, player, pname, toggleAd, withAd, type Player } from '../../data/store';
 import { winnerOf } from '../../domain/engine';
 import { atcTries, c80Tries, gameTable, visitTable, x01Report } from './report';
-import { WD, addDays, dShort, fmt, parseYmd, today } from '../../lib/util';
+import { WD, addDays, dLong, dShort, fmt, parseYmd, today } from '../../lib/util';
 import { U, confirm, rerender, toast } from '../core';
 import { addOwn, countPrivateToggle, editOwn } from '../players';
 import { GN } from './training';
@@ -31,6 +31,31 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
     out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id, games: l.games });
   }
   return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Alle geworfenen Darts eines Spielers über alle Spielarten, auch aus Spielen ohne Wertung (z. B. 121 ohne Check).
+ *  own: nur Spiele mit eigenen Spielern. Im Ligadoppel liefert 3K nur die Darts des Paars, davon zählt die Hälfte. */
+function thrown(pid: string, own: boolean): Thrown[] {
+  const out: Thrown[] = [];
+  for (const g of S.games) if (g.pl[pid] && g.inStats && (own ? g.priv : inNormalStats(pid, g)))
+    out.push({ date: g.date, darts: dartsIn(g.type, g.pl[pid].summary), source: g.source === 'tournament' ? 'tour' : 'train' });
+  if (!own) {
+    for (const a of S.ad ?? []) if (a.playerId === pid) out.push({ date: a.date, darts: dartsIn('x01', a.summary), source: 'auto' });
+    for (const l of S.liga) if (l.playerId === pid) out.push({ date: l.date, darts: dartsIn('x01', l.summary), source: 'liga' });
+    for (const g of S.ligaGames ?? []) if (g.kind === 'doppel' && g.players.includes(pid)) out.push({ date: g.date, darts: Math.round(dartsIn('x01', g.s) / 2), source: 'liga' });
+  }
+  return out.filter(t => t.darts > 0);
+}
+const PERIODS: [PeriodKey, string][] = [['day', 'Heute'], ['week', 'Diese Woche'], ['month', 'Dieser Monat'], ['year', 'Dieses Jahr'], ['all', 'Gesamt']];
+/** Geworfene Darts nach Tag, Woche, Monat, Jahr und gesamt; unabhängig von Spielart und Zeitraum darunter */
+function thrownCard(pid: string, own: boolean) {
+  const l = thrown(pid, own), n = dartsByPeriod(l, today());
+  const src = ([['train', 'Training'], ['tour', 'Turniere'], ['liga', 'Liga'], ['auto', 'Autodarts']] as [Source, string][])
+    .map(([k, lab]) => [lab, l.reduce((a, t) => a + (t.source === k ? t.darts : 0), 0)] as const).filter(([, d]) => d);
+  const dbl = !own && (S.ligaGames ?? []).some(g => g.kind === 'doppel' && g.players.includes(pid));
+  return html`<section class="card thrown"><h3 class="h3">Geworfene Darts</h3>
+    <dl>${PERIODS.map(([k, lab]) => html`<div><dt>${lab}</dt><dd class="num">${fmt(n[k], 0)}</dd></div>`)}</dl>
+    <p class="mut small">${l.length ? html`Alle Spielarten seit ${dLong(l.reduce((a, t) => (t.date < a ? t.date : a), l[0].date))}: ${src.map(([lab, d]) => `${lab} ${fmt(d, 0)}`).join(' · ')}.${dbl ? ' Im Ligadoppel zählt die Hälfte der Darts des Paars.' : ''} ` : ''}Spiele „Nur zum Spaß“ zählen nicht mit.</p></section>`;
 }
 
 const st = () => (U.st ??= { p: null as string | null, /** Statistik „Eigene Spieler“ und wer dort gewählt ist */ own: false, op: null as string | null, t: 'x01' as GameType, per: 90 });
@@ -291,6 +316,7 @@ export function statistikView() {
       </select>`}
       ${pp.kind !== 'gast' && !own ? html`<button class="pri" title="Stärkstes Einzel und Doppel in der Liga" @click=${() => { U.best = q.p; U.bestOvOn = false; U.bestFromOv = false; rerender(); scrollTo(0, 0); }}>Bestes Einzel / Doppel</button>` : nothing}</div>
     ${own ? ownPanel(t, from) : nothing}
+    ${thrownCard(pid, own)}
     <div class="ctl">${seg<GameType>(t, Object.entries(GN) as [GameType, string][], v => { q.t = v; })}${seg<number>(q.per, [[30, '30 Tage'], [90, '90 Tage'], [0, 'Alles']], v => { q.per = v; })}
       ${t === 'x01' && !own ? html`<button class="tog ${liga ? 'on' : ''}" role="switch" aria-checked=${liga} @click=${() => { try { localStorage.setItem(LIGA_KEY, liga ? '0' : '1'); } catch { /* egal */ } rerender(); }}><i></i>Ligaspiele einbeziehen</button>` : nothing}
       ${t === 'x01' && !own && S.ad?.length ? html`<button class="tog ${withAd() ? 'on' : ''}" role="switch" aria-checked=${withAd()} @click=${() => { toggleAd(); rerender(); }}><i></i>Autodarts einbeziehen</button>` : nothing}</div>

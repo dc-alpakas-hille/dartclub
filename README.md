@@ -8,7 +8,7 @@ Installierbare Web-App (PWA) für Android, iPhone/iPad, Mac und Windows.
 - **Turniere:** K.-o., Gruppen + K.-o., Jeder gegen jeden, Doppel; wöchentliches Trainingsturnier; Spielstatistik je Partie
 - **Live:** laufende Spiele auf allen Geräten, Zuschauer-Modus für Fernseher (6-stelliger Code)
 - **Sicherung:** nächtlich verschlüsselt, siehe [docs/BACKUP.md](docs/BACKUP.md)
-- **Statistik:** jede Aufnahme wird einzeln gespeichert; Trend, Ø, First 9, Checkout-Quote, Ligawerte zuschaltbar
+- **Statistik:** jede Aufnahme wird einzeln gespeichert; Trend, Ø, First 9, Checkout-Quote, Ligawerte zuschaltbar; geworfene Darts für Tag, Woche, Monat, Jahr und gesamt über alle Spielarten
 - **Autodarts:** jeder Spieler kann unter Konto sein Autodarts-Konto verbinden (Code per Mail oder Passwort, gespeichert wird nur eine Anmeldung); die 501-Spiele gegen echte Gegner (ohne Bots und Solo) erscheinen in der Statistik als „Autodarts“ und lassen sich dort ein- und ausschalten
 - **Sichtbarkeit:** Statistiken sehen alle angemeldeten Mitglieder; unter Konto kann jeder seine Trainings- und Autodarts-Spiele für andere ausblenden (durchgesetzt von der Datenbank). Liga- und Turnierspiele bleiben sichtbar
 - **Eigene Spieler:** jedes Mitglied kann Mitspieler von außerhalb des Vereins dauerhaft anlegen (Training, Kader oder Statistik → Eigene Spieler). Sie und ihre Werte sieht nur das Mitglied selbst, auch Admins nicht (durchgesetzt von der Datenbank). Die eigenen Werte aus diesen Spielen zählen in der normalen Statistik nur, wenn man den Schalter dort einschaltet. Turniere und Vereinsgeräte sind ausgenommen
