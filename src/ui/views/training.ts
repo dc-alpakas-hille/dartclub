@@ -274,10 +274,10 @@ const boardOptions = () => html`<div class="seg sel bopt">${OPT.map(([k, l]) => 
     @click=${() => { setVoiceLang(k); void say('180', k); rerender(); }}>${l}</button>`)}</div>` : nothing}
   <p class="mut small">${boardOpts.auto ? 'Ist OpenDarts beim Spielstart angehalten, fragt die App kurz, ob das Board leer ist, und startet es.' : 'OpenDarts bei leerem Board selbst starten.'}</p>`;
 
-/** Erkennungsquote auf diesem Gerät */
+/** Erkennungsquote aus dem eigenen Konto, auch auf Geräten ohne Board */
 function recogCard() {
   const { all, today, since } = recogStat();
-  if (!all.n) return html`<p class="mut small">Erkennungsquote: erscheint nach der ersten Aufnahme am Board.</p>`;
+  if (!all.n) return !board.on ? nothing : html`<p class="mut small">Erkennungsquote: erscheint nach der ersten Aufnahme am Board.</p>`;
   const p = recogPct(all);
   return html`<div class="recog"><b>${p.ok}</b> erkannt · Fehlerquote ${p.bad}
     <p class="mut small">${all.bad} von ${all.n} Darts korrigiert, nachgetragen oder nicht lesbar, seit ${new Date(since + 'T12:00').toLocaleDateString('de-DE')}.${today.n > 0 ? ` Heute: ${recogPct(today).ok} von ${today.n} Darts erkannt.` : ''}</p></div>`;
@@ -417,7 +417,7 @@ function setupView() {
         <button class=${board.on ? 'on' : ''} @click=${() => { setBoard(true); rerender(); }}>🎯 OpenDarts</button></div>
         ${board.on ? board.link === 'ready' ? html`<p class="mut small">Board verbunden. Die Darts werden im Training automatisch eingetragen.</p>` : boardNote()
           : html`<p class="mut small">Nur für den Rechner am Board, auf dem OpenDarts läuft. Gilt für dieses Gerät, Turniere bleiben unverändert.</p>`}
-        ${board.on ? html`${boardOptions()}${recogCard()}` : nothing}</div>
+        ${board.on ? boardOptions() : nothing}${recogCard()}</div>
       <div><label>Spieler (bis 4, Reihenfolge = Wurfreihenfolge)</label><div class="seg sel">
         ${active().map(p => { const i = t.sel.indexOf(p.id); return html`<button class=${i >= 0 ? 'on' : ''} @click=${() => toggle(p.id)}>${i >= 0 ? `${i + 1}. ` : ''}${p.name}${p.kind === 'gast' ? ' (Gast)' : ''}</button>`; })}
         <button @click=${async () => { const id = await addGuest(); if (id && t.sel.length < 4) t.sel.push(id); rerender(); }} class="addbtn" title="Gast ohne Konto mitspielen lassen">👤 + Gast</button>
