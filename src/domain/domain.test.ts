@@ -155,6 +155,42 @@ describe('Around the Clock und Bob\'s 27', () => {
     expect(upgradeGame(g).type).toBe('atc');
     expect(upgradeGame({ ...g, cfg: {} }).type).toBe('atw');
   });
+  it('Warmup: Ziele nach dem 1. Dart', () => {
+    expect(wuTarget([])).toBe('S25');
+    expect([wuTarget(['S25']), wuTarget(['D25', 'M'])]).toEqual(['S25', 'S25']);
+    expect([wuTarget(['T7']), wuTarget(['S7', 'M']), wuTarget(['S7', 'T7'])]).toEqual(['T7', 'D7', 'D7']);
+    expect([wuTarget(['M']), wuTarget(['S7', 'M', 'M'])]).toEqual([null, null]);
+  });
+  it('Warmup: Punkte je Runde', () => {
+    const p = (...d: string[]) => wuPoints(wuHits(d));
+    expect([p('S25', 'M', 'M'), p('D25', 'S25', 'M'), p('D25', 'D25', 'D25'), p('S25', 'S20', 'T20')]).toEqual([1, 4, 9, 1]);
+    expect([p('S7', 'M', 'M'), p('S7', 'T7', 'M'), p('S7', 'M', 'D7'), p('S7', 'T7', 'D7')]).toEqual([0, 1, 1, 4]);
+    expect([p('S7', 'D7', 'T7'), p('T7', 'S7', 'S25'), p('M', 'D25', 'D25')]).toEqual([0, 0, 0]);   // Reihenfolge: erst Triple, dann Doppel
+  });
+  it('Warmup: feste Rundenzahl, meiste Punkte gewinnt, Gleichstand ohne Sieger', () => {
+    const g: Game = { id: 'u', type: 'wu', cfg: { rounds: 10 }, pids: ['a', 'b'], visits: [], startedAt: '', inputMode: 'visit' };
+    const H = (s25: number, bull: number, t = 0, d = 0) => ({ s25, bull, t, d });
+    for (const h of [H(2, 2), H(1, 0, 1), H(0, 0, 2), H(-1, 0)]) expect(() => wuVisit(g, h)).toThrow();
+    g.visits.push(wuVisit(g, ['M', 'D25', 'M']));
+    expect(g.visits[0]).toMatchObject({ playerId: 'a', score: 0, darts: ['M'], dartsThrown: 1 });
+    g.visits.push(wuVisit(g, H(0, 0)));
+    for (let r = 1; r < 10; r++) { g.visits.push(wuVisit(g, H(1, 0))); if (r < 9) g.visits.push(wuVisit(g, H(1, 0))); }
+    expect(wuState(g).over).toBe(false);
+    const tie = { ...g, visits: [...g.visits, wuVisit(g, H(1, 0))] };
+    expect(wuState(tie)).toMatchObject({ over: true, winner: null });
+    g.visits.push(wuVisit(g, ['S7', 'T7', 'D7']));
+    expect(winnerOf(g)).toBe('b');
+    expect(summarize(g).b).toEqual({ pts: 12, darts: 30, rounds: 10, n25: 8, nBull: 0, nT: 1, nD: 1 });
+  });
+  it('Warmup von Hand: Treffer bleiben gespeichert, Punkte wie bei Einzeldarts', () => {
+    const g: Game = { id: 'u', type: 'wu', cfg: { rounds: 10 }, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
+    for (const [h, score] of [[{ s25: 1, bull: 2, t: 0, d: 0 }, 7], [{ s25: 0, bull: 3, t: 0, d: 0 }, 9], [{ s25: 0, bull: 0, t: 1, d: 0 }, 1], [{ s25: 0, bull: 0, t: 1, d: 1 }, 4]] as const) {
+      const v = wuVisit(g, h);
+      expect(v).toMatchObject({ score, darts: undefined, dartsThrown: 3 });
+      expect(wuUnpack(v.target)).toEqual(h);
+    }
+    expect(wuVisit(g, ['D25', 'S25', 'D25']).target).toBe(wuVisit(g, { s25: 1, bull: 2, t: 0, d: 0 }).target);
+  });
   it("Bob's 27: raus bei 0", () => {
     const g: Game = { id: 'b', type: 'bob', cfg: {}, pids: ['a'], visits: [], startedAt: '', inputMode: 'visit' };
     g.visits.push(hitVisit(g, 0));   // 27-2 = 25
@@ -263,7 +299,7 @@ describe('Check80', () => {
     expect(summarize(g).a).toMatchObject({ n: 2, total: 2, visits: 2, first: 2 });
   });
 });
-import { atcAt, atwState, atwVisit, c80Visit, upgradeGame } from './engine';
+import { wuHits, wuPoints, wuUnpack, wuState, wuTarget, wuVisit, atcAt, atwState, atwVisit, c80Visit, upgradeGame } from './engine';
 import { atcNumbers, atwNumbers, c80Numbers } from './stats';
 describe('Check80 ohne Punkteeingabe', () => {
   it('zählt Versuche je Zahl', () => {
