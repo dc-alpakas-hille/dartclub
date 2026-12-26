@@ -1,4 +1,4 @@
-import type { BoardTurn } from './board';
+import type { BoardTurn, Entry } from './board';
 
 export type GameType = 'x01' | 'cri' | 'atc' | 'atw' | 'bob' | 'hs' | 'c121' | 'c170' | 'c80';
 export type InputMode = 'visit' | 'darts';
@@ -57,6 +57,8 @@ export interface Game {
   buf?: Dart[];
   /** Board-Modus: Herkunft der Darts in buf (nur auf dem Gerät am Board) */
   board?: BoardTurn;
+  /** Board-Modus: Darts der gebuchten Aufnahmen mit Herkunft, Schlüssel = Position in visits (Erkennungsquote) */
+  reads?: Record<number, Entry[]>;
 }
 
 export interface X01Summary {

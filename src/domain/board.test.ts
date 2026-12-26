@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adopt, applyState, asHits, boardVisit, closeTurn, detach, fromBoard, newTurn, setEntry, turnCall, turnDarts, visitCall, type BoardDart, type BoardState } from './board';
+import { adopt, applyState, asHits, boardVisit, closeTurn, detach, fromBoard, newTurn, recog, recogPct, reopen, setEntry, turnCall, turnDarts, visitCall, type BoardDart, type BoardState } from './board';
 import type { Game, GameType } from './types';
 
 const B = (sector: number, ring: string): BoardDart => ({ sector, ring });
@@ -160,5 +160,49 @@ describe('Board: neu einlesen', () => {
     expect(turnDarts(t)).toEqual(['T20', 'S5']);
     applyState(t, st('v2', [MISS]));
     expect(turnDarts(t)).toEqual(['T20', 'S5', 'M']);
+  });
+});
+
+describe('Board: Erkennungsquote', () => {
+  const read = (...ds: BoardDart[]) => { const t = newTurn(); applyState(t, st('v1', ds)); return t; };
+  it('unveränderte Darts sind richtig erkannt', () => { expect(recog(read(T20, S5, MISS).entries)).toEqual({ n: 3, bad: 0 }); });
+  it('korrigiert, nachgetragen und nicht lesbar zählen als Fehler', () => {
+    const t = read(T20, BAD); setEntry(t, 0, 'S20'); setEntry(t, 2, 'S1');
+    expect(recog(t.entries)).toEqual({ n: 3, bad: 3 });
+    setEntry(t, 1, 'S7');
+    expect(recog(t.entries).bad).toBe(3);
+  });
+  it('zurück auf den erkannten Wert ist kein Fehler', () => {
+    const t = read(T20); setEntry(t, 0, 'S20'); setEntry(t, 0, 'T20');
+    expect(recog(t.entries)).toEqual({ n: 1, bad: 0 });
+  });
+  it('Korrektur in OpenDarts zählt, auch nach Neuladen der App', () => {
+    const c = { ...S5, corrected: true }, t = read(T20);
+    applyState(t, st('v1', [c], 'throw_corrected'));
+    expect(recog(t.entries)).toEqual({ n: 1, bad: 1 });
+    expect(recog(read(c).entries)).toEqual({ n: 1, bad: 1 });
+  });
+  it('vor dem Verbinden getippte Darts zählen nicht', () => {
+    const t = newTurn(), g = x01(); g.buf = ['T20']; adopt(g, t); applyState(t, st('v1', [S5]));
+    expect(recog(t.entries)).toEqual({ n: 1, bad: 0 });
+  });
+  it('neu eingelesenes Board behält die Herkunft', () => {
+    const t = read(T20, S5); detach(t); setEntry(t, 2, 'S1');
+    expect(recog(t.entries)).toEqual({ n: 3, bad: 1 });
+  });
+  it('zurückgeholte Aufnahme: Korrektur zählt, aufgefüllte Darts erst nach dem Nachtragen', () => {
+    const t = read(T20, S5), saved = t.entries;
+    closeTurn(t); reopen(t, saved, 3);
+    expect(turnDarts(t)).toEqual(['T20', 'S5', 'M']);
+    expect(recog(t.entries)).toEqual({ n: 2, bad: 0 });
+    setEntry(t, 0, 'S20'); setEntry(t, 2, 'S1');
+    expect(recog(t.entries)).toEqual({ n: 3, bad: 2 });
+    applyState(t, st('v2', [MISS]));
+    expect(turnDarts(t)).toEqual(['S20', 'S5', 'S1']);
+  });
+  it('Prozent mit einer Nachkommastelle, mit Fehlern nie 100 %', () => {
+    expect(recogPct({ n: 312, bad: 4 })).toEqual({ ok: '98,7 %', bad: '1,3 %' });
+    expect(recogPct({ n: 90, bad: 0 })).toEqual({ ok: '100,0 %', bad: '0,0 %' });
+    expect(recogPct({ n: 5000, bad: 1 })).toEqual({ ok: '99,9 %', bad: '0,1 %' });
   });
 });
