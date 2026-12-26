@@ -6,11 +6,15 @@ import type { Dart, Game, Visit } from './types';
  * Board-Modus: Würfe aus OpenDarts (Kameras am Board) in Aufnahmen der App übersetzen.
  * OpenDarts schickt bei jeder Änderung den vollständigen Stand der laufenden Aufnahme (docs/RETAIL_API.md dort).
  */
-export interface BoardDart { label?: string; sector: number; ring: string; value?: number }
+export interface BoardDart { label?: string; sector: number; ring: string; value?: number; /** in OpenDarts von Hand geändert */ corrected?: boolean }
 export interface BoardState { type: 'state'; event: string; status: string; running?: boolean; visit: string | null; n_darts: number; darts: BoardDart[] }
 
-/** Dart der laufenden Aufnahme. i = Position in der Board-Aufnahme, fehlt bei von Hand eingetragenen; fix = von Hand korrigiert */
-export interface Entry { d: Dart; i?: number; fix?: boolean; unread?: boolean }
+/**
+ * Dart der laufenden Aufnahme. i = Position in der Board-Aufnahme, fehlt bei von Hand eingetragenen; fix = von Hand korrigiert.
+ * Für die Erkennungsquote: src = was die Kameras gelesen haben (null = nichts Lesbares), hand = nicht erkannt und nachgetragen,
+ * pad = beim Zurückholen einer Aufnahme als daneben aufgefüllt
+ */
+export interface Entry { d: Dart; i?: number; fix?: boolean; unread?: boolean; src?: Dart | null; hand?: boolean; pad?: boolean }
 
 export interface BoardTurn {
   entries: Entry[];
@@ -67,16 +71,39 @@ export function applyState(t: BoardTurn, s: BoardState): 'none' | 'changed' | 'e
   s.darts.forEach((b, i) => {
     const d = fromBoard(b), e = t.entries.find(x => x.i === i);
     if (e) {
+      if (!b.corrected) e.src = d;
       if (!e.fix && (e.d !== (d ?? 'M') || !!e.unread !== (d === null))) { e.d = d ?? 'M'; e.unread = d === null; ch = true; }
-    } else if (t.entries.length < 3) { t.entries.push({ d: d ?? 'M', i, unread: d === null }); ch = true; }
+    } else if (t.entries.length < 3) { t.entries.push({ d: d ?? 'M', i, unread: d === null, src: b.corrected ? null : d }); ch = true; }
   });
   return ch ? 'changed' : 'none';
 }
 
 /** Dart an Position k von Hand setzen oder (k = Anzahl) nachtragen */
 export function setEntry(t: BoardTurn, k: number, d: Dart): void {
-  if (k < t.entries.length) t.entries[k] = { ...t.entries[k], d, fix: true, unread: false };
-  else if (t.entries.length < 3) t.entries.push({ d });
+  const e = t.entries[k];
+  if (e) t.entries[k] = { ...e, d, fix: true, unread: false, hand: e.hand || e.pad };
+  else if (t.entries.length < 3) t.entries.push({ d, hand: true });
+}
+
+/** Erkennung: n Darts gezählt, bad davon falsch gelesen, nicht lesbar oder von Hand nachgetragen */
+export interface Recog { n: number; bad: number }
+/** Darts ohne Herkunft (vor dem Verbinden eingetippt) sagen nichts über die Erkennung und zählen nicht mit. */
+export function recog(entries: Entry[]): Recog {
+  const xs = entries.filter(e => e.hand || e.src !== undefined);
+  return { n: xs.length, bad: xs.filter(e => e.hand || e.src !== e.d).length };
+}
+export const recogGame = (g: Game): Recog => recog(Object.values(g.reads ?? {}).flat());
+
+/** Quote als Text; solange es Fehler gibt, wird nie auf 100 % aufgerundet */
+export function recogPct(r: Recog): { ok: string; bad: string } {
+  const p = r.bad ? Math.max(1, Math.round(r.bad / r.n * 1000)) : 0, f = (x: number) => (x / 10).toFixed(1).replace('.', ',') + ' %';
+  return { ok: f(1000 - p), bad: f(p) };
+}
+
+/** Gebuchte Aufnahme zum Korrigieren zurückholen, samt Herkunft der Darts; len = Darts der gebuchten Aufnahme */
+export function reopen(t: BoardTurn, saved: Entry[], len: number): void {
+  t.entries = saved.map(({ i: _, ...e }) => e);
+  while (t.entries.length < len) t.entries.push({ d: 'M', pad: true });
 }
 
 /** Aufnahme gebucht: Rest der Board-Aufnahme nicht noch einmal zählen */
