@@ -40,7 +40,12 @@ export interface Visit {
   restBefore?: number;
   /** ATC/ATW/Bob: Zielfeld-Index, C80: Zahl, Warmup: Treffer der Runde (wuUnpack) */
   target?: number;
+  /** Board-Modus: Einstich je Dart in Wurfreihenfolge, null = nicht oder falsch erkannt */
+  spots?: (XY | null)[];
 }
+
+/** Einstich in mm ab Bullmitte (x nach rechts, y nach oben) */
+export type XY = [x: number, y: number];
 
 export interface Game {
   id: string;

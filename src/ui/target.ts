@@ -1,14 +1,10 @@
 import { html, svg } from 'lit-html';
 import { parseDart } from '../domain/darts';
+import { ORDER, REAL } from '../domain/heat';
 import type { Dart } from '../domain/types';
-
-/** Zahlen im Uhrzeigersinn, 20 oben */
-const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
 /** Radien: Bullseye, Bull außen, Triple innen/außen, Doppel innen/außen */
 interface Radii { bull: number; outer: number; t0: number; t1: number; d0: number; d1: number }
-/** Echte Maße in mm, passend zu Foto und Live-Bild von vorne */
-const REAL: Radii = { bull: 6.35, outer: 15.9, t0: 99, t1: 107, d0: 162, d1: 170 };
 /** Gezeichnetes Board: schmale Ringe breiter, damit Doppel und Triple auch klein gut zu erkennen sind */
 const DRAWN: Radii = { bull: 11, outer: 24, t0: 88, t1: 110, d0: 148, d1: 170 };
 
@@ -35,6 +31,17 @@ const FACE = ORDER.map((_, k) => {
   const odd = k % 2, single = odd ? 'li' : 'da', ring = odd ? 'gr' : 're';
   return svg`<path class=${single} d=${cell(k, DRAWN.outer, DRAWN.d0)}/><path class=${ring} d=${cell(k, DRAWN.t0, DRAWN.t1)}/><path class=${ring} d=${cell(k, DRAWN.d0, DRAWN.d1)}/>`;
 });
+
+/** Board in echten Maßen für die Heatmap: dunkel, damit nur die Würfe Farbe haben. heat = Bild der Wurfdichte, hint = Text je Feld beim Draufzeigen */
+export function heatBoard(heat: string, label: string, hint: (d: Dart) => string) {
+  const fields: [Dart, boolean][] = [...ORDER.flatMap(n => [[`S${n}`, true], [`T${n}`, false], [`D${n}`, false]] as [Dart, boolean][]), ['S25', true], ['D25', false]];
+  return html`<svg class="tboard heat" viewBox="-206 -206 412 412" role="img" aria-label=${label}>
+    <clipPath id="hclip"><circle r="205"/></clipPath><circle class="rim" r="205"/>
+    ${ORDER.map((_, k) => svg`<path class=${k % 2 ? 'li' : 'da'} d=${cell(k, REAL.outer, REAL.d1)}/>`)}
+    <image href=${heat} x="-206" y="-206" width="412" height="412" clip-path="url(#hclip)"/>
+    ${ORDER.map((x, k) => { const [tx, ty] = pt(188, k * 18).split(' '); return svg`<text x=${tx} y=${ty}>${x}</text>`; })}
+    ${fields.map(([d, only]) => svg`<path class="wire" fill-rule="evenodd" d=${area(d, REAL, only)}><title>${hint(d)}</title></path>`)}</svg>`;
+}
 
 /** Gezeichnetes Board mit umrahmtem Zielfeld, wenn es kein Kamerabild gibt */
 export function targetBoard(d: Dart, only = false) {
