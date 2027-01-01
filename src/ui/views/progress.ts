@@ -1,9 +1,10 @@
 /** Karte „Fortschritt“ in der Statistik: Verlauf je Woche oder Monat und Vergleich früher/zuletzt. */
 import { html, nothing } from 'lit-html';
-import { PROGRESS, buckets, progress, type Bucket, type PMetric, type Step } from '../../domain/progress';
+import { PROGRESS, buckets, progress, seasonProgress, type Bucket, type PMetric, type Step } from '../../domain/progress';
 import type { Rec } from '../../domain/stats';
 import type { AtcSummary, GameType } from '../../domain/types';
 import { MONTHS, addDays, dShort, fmt, parseYmd } from '../../lib/util';
+import { S } from '../../data/store';
 import { U, rerender } from '../core';
 
 const GROUPS: Partial<Record<GameType, [string, string, (r: Rec) => boolean][]>> = {
@@ -20,30 +21,34 @@ let view: { b: Bucket[]; m: PMetric; by: Step } | null = null;
 /** all: alle Einträge des Spielers zur Spielart, unabhängig vom gewählten Zeitraum */
 export function progressCard(t: GameType, all: Rec[]) {
   view = null;
-  const p = (U.prog ??= {}) as { src?: string; m?: string; by?: Step };
+  const p = (U.prog ??= {}) as { src?: string; m?: string; by?: Step; cmp?: 'half' | 'season' };
   const groups = (GROUPS[t] ?? []).map(([k, n, f]) => ({ k, n, l: all.filter(f) })).filter(g => g.l.length);
   const grp = groups.find(g => g.k === p.src) ?? [...groups].sort((a, b) => b.l.length - a.l.length)[0], l = grp?.l ?? all;
   if (!l.length) return nothing;
   const ms = PROGRESS[t].filter(m => !(m.noLiga && grp?.k === 'liga')), m = ms.find(x => x.k === p.m) ?? ms[0];
   const long = +parseYmd(l[l.length - 1].date) - +parseYmd(l[0].date) > 120 * 864e5, by = p.by ?? (long ? 'month' : 'week');
-  const b = buckets(l, m, by), r = progress(l, m), val = (n: number) => fmt(n, m.dec) + m.unit;
+  const b = buckets(l, m, by), sp = grp?.k === 'liga' ? seasonProgress(l, m, S.seasons ?? []) : null, val = (n: number) => fmt(n, m.dec) + m.unit;
+  // Ohne genug Spieltage in beiden Saisons ist der Vergleich der Hälften aussagekräftiger
+  const cmp = sp ? p.cmp ?? (sp.r.state === 'few' ? 'half' : 'season') : 'half', bySeason = cmp === 'season', r = bySeason ? sp!.r : progress(l, m);
+  const [tb, tn] = !bySeason ? ['Früher', 'Zuletzt'] : sp!.current ? ['Vorsaison', 'Diese Saison'] : ['Saison davor', 'Letzte Saison'];
   view = { b, m, by };
   const seg = (cur: string, vals: [string, string][], set: (v: string) => void) => html`<div class="seg">${vals.map(([v, n]) => html`<button class=${cur === v ? 'on' : ''} aria-pressed=${cur === v} @click=${() => { set(v); rerender(); }}>${n}</button>`)}</div>`;
   const half = (title: string, h: { from: string; to: string; value: number; days: number }) => html`<div><dt>${title}</dt><dd class="num">${val(h.value)}</dd><small class="mut">${dYear(h.from)}–${dYear(h.to)}, ${h.days} Tage</small></div>`;
   return html`<section class="card prog" style="margin-top:14px"><h3 class="h3">Fortschritt</h3>
     ${groups.length > 1 ? seg(grp!.k, groups.map(g => [g.k, g.n]), v => { p.src = v; }) : nothing}
     ${ms.length > 1 ? seg(m.k, ms.map(x => [x.k, x.label]), v => { p.m = v; }) : nothing}
+    ${sp ? seg(cmp, [['season', 'Saison gegen Saison'], ['half', 'Früher gegen zuletzt']], v => { p.cmp = v as 'half' | 'season'; }) : nothing}
     ${r.state === 'few' ? html`<p class="verdict">Noch zu früh für ein Urteil</p>
-        <p class="mut small">Es fehlen noch ${r.missing} ${r.missing === 1 ? 'Tag' : 'Tage'} mit Spielen${groups.length > 1 ? ` (${grp!.n})` : ''}.</p>`
-      : html`<p class="verdict ${r.state}">${{ better: '▲ Klarer Fortschritt', worse: '▼ Zuletzt schwächer', same: '● Kein klarer Unterschied' }[r.state]}</p>
-        <dl>${half('Früher', r.before)}${half('Zuletzt', r.now)}</dl>
+        <p class="mut small">Es fehlen noch ${r.missing} ${r.missing === 1 ? 'Tag' : 'Tage'} mit Spielen${bySeason ? ` (${r.side === 'now' ? tn : tb})` : groups.length > 1 ? ` (${grp!.n})` : ''}.</p>`
+      : html`<p class="verdict ${r.state}">${{ better: '▲ Klarer Fortschritt', worse: bySeason ? '▼ Schwächer als in der Saison davor' : '▼ Zuletzt schwächer', same: '● Kein klarer Unterschied' }[r.state]}</p>
+        <dl>${half(tb, r.before)}${half(tn, r.now)}</dl>
         <p class="mut small">Unterschied ${r.diff < 0 ? '−' : '+'}${val(Math.abs(r.diff))}. Bei diesen Schwankungen ist er erst ab etwa ${val(r.need)} mehr als Zufall.</p>`}
     ${b.length ? html`<div class="ctl">${seg(by, [['week', 'Wochen'], ['month', 'Monate']], v => { p.by = v as Step; })}</div>
       <div class="fig"><svg id="pg" role="img" aria-label=${`${m.label} je ${by === 'month' ? 'Monat' : 'Woche'}, Werte in der Tabelle darunter`}></svg></div>
       <p class="small" id="pgv" aria-live="polite"></p>
       <details><summary>Werte als Tabelle</summary><table class="t"><thead><tr><th>${by === 'month' ? 'Monat' : 'Woche'}</th><th class="r">${m.label}</th><th class="r">Spiele</th><th class="r">Darts</th></tr></thead>
         <tbody>${[...b].reverse().map(x => html`<tr><td>${when(x, by)}</td><td class="r"><b>${val(x.value)}</b></td><td class="r">${x.games}</td><td class="r">${fmt(x.darts, 0)}</td></tr>`)}</tbody></table></details>` : nothing}
-    <p class="mut small">Alle Spiele, unabhängig vom Zeitraum oben. Verglichen wird die neuere Hälfte der Tage mit Spielen mit der älteren.${m.low ? ' Weniger ist besser.' : ''}${b.some(x => x.darts < FEW_DARTS) ? ` Hohle Punkte beruhen auf weniger als ${FEW_DARTS} Darts.` : ''}</p></section>`;
+    <p class="mut small">Alle Spiele, unabhängig vom Zeitraum oben. ${bySeason ? `Verglichen werden alle Spieltage der beiden Saisons, auch wenn sich Liga oder Mannschaft geändert haben.` : 'Verglichen wird die neuere Hälfte der Tage mit Spielen mit der älteren.'}${m.low ? ' Weniger ist besser.' : ''}${b.some(x => x.darts < FEW_DARTS) ? ` Hohle Punkte beruhen auf weniger als ${FEW_DARTS} Darts.` : ''}</p></section>`;
 }
 
 /** Zeichnet den Verlauf; Antippen oder Überfahren zeigt den Wert unter dem Diagramm */

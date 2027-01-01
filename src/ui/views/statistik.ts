@@ -30,7 +30,7 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
   }
   if (type === 'x01' && (only === 'liga' || (!only && withLiga()))) for (const l of S.liga) {
     if (l.playerId !== pid || l.date < from) continue;
-    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id, games: l.games });
+    out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id, teamId: l.teamId, games: l.games });
   }
   return out.filter(r => every || Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
