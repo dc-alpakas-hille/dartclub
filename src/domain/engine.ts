@@ -532,6 +532,17 @@ export function winnerOf(g: Game): string | null {
   return hitState(g).winner;
 }
 
+/** Ist das Spiel zu Ende? (Highscore & Co. können auch ohne Sieger enden) */
+export function isOver(g: Game): boolean {
+  if (g.type === 'x01' || g.type === 'cri') return !!winnerOf(g);
+  if (g.type === 'hs') return hsState(g).over;
+  if (g.type === 'atw') return atwState(g).over;
+  if (g.type === 'wu') return wuState(g).over;
+  if (isCo(g)) return coState(g).over;
+  if (g.type === 'c80') return c80State(g).over;
+  return hitState(g).over;
+}
+
 export function summarize(g: Game): Record<string, Summary> {
   if (g.type === 'x01') return x01Summary(g);
   if (g.type === 'cri') {

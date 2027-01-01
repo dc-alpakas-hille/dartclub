@@ -3,10 +3,11 @@ import { html, nothing, svg, type TemplateResult } from 'lit-html';
 import { checkoutRoute } from '../../domain/checkout';
 import { dartLabel, dartValue } from '../../domain/darts';
 import {
-  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf, wuHits, wuPoints, wuState, wuTarget, wuVisit,
+  AT, CT, atcAt, hitNeed, atwPoints, atwState, atwVisit, singleOnly, c80State, c80Visit, criState, criVisit, coState, currentPlayer, hitState, hsState, hsVisit, isCo, isOver, x01Cur, hitTargetDart, hitVisit, summarize, winnerOf, wuHits, wuPoints, wuState, wuTarget, wuVisit,
   DD_UNKNOWN, doubleRange, liveDarts, x01BullDue, x01BullVisit, x01CheckTotal, x01EvalDarts, x01LegAvgs, x01State, x01VisitFromDarts, x01VisitFromTotal,
 } from '../../domain/engine';
 import type { AtcCfg, C80Cfg, CoCfg, CriCfg, Dart, Game, GameType, HsCfg, InputMode, Summary, Visit, WuCfg, WuHits, X01Cfg, X01Summary } from '../../domain/types';
+import { canCorrect, correctVisit, gameBefore, hitDarts } from '../../domain/correct';
 import { drawOrder, nextOrder, startWith } from '../../domain/order';
 import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName, setCur } from '../../data/store';
 
@@ -14,7 +15,7 @@ import { S, active, emit, finishGame, me, ownPlayers, player, pname as storeName
 /** Spiel, das gerade nur angezeigt wird (Live-Ansicht anderer Geräte) */
 let RO: Game | null = null;
 const pname = (p: string | null | undefined) => (p && (RO?.names?.[p] ?? S.cur?.names?.[p] ?? (U.result as { g?: Game } | null)?.g?.names?.[p])) || storeName(p);
-import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, recog, recogGame, recogPct, reopen, setEntry, shownDarts, turnCall, visitCall, type BoardState } from '../../domain/board';
+import { adopt, applyState, boardVisit, closeTurn, detach, newTurn, recog, recogGame, recogPct, reopen, setEntry, shownDarts, turnCall, visitCall, type BoardState, type BoardTurn } from '../../domain/board';
 import { BOARD_UI, board, boardOpts, canStart, resetDetection, setBoard, setBoardOpt, setVoiceLang, startDetection, starting, voiceLang, type BoardOpts } from '../../data/board';
 import { say, warmVoice, type VoiceLang } from '../../lib/voice';
 import { ALIGN_NAMES, ALIGN_TO, homography, type Pt } from '../../domain/homography';
@@ -51,10 +52,17 @@ const T = () => (U.tr ??= {
 });
 
 // ------------------------------------------------------------------ Spielablauf
-function persist(g: Game) { S.cur = g; emit(); }
+/** Frühere Aufnahme korrigieren: game = laufendes Spiel, i = gewählte Aufnahme, g = Stand davor (nur für die Eingabe) */
+interface Edit { game: string; i: number | null; g?: Game; turn?: BoardTurn; fix?: number | null }
+const editing = (g: Game) => !!T().edit && (T().edit as Edit).g === g;
+
+function persist(g: Game) {
+  if (editing(g)) return rerender();
+  S.cur = g; emit();
+}
 
 function afterVisit(g: Game) {
-  const done = g.type === 'x01' || g.type === 'cri' ? !!winnerOf(g) : g.type === 'hs' ? hsState(g).over : g.type === 'atw' ? atwState(g).over : g.type === 'wu' ? wuState(g).over : isCo(g) ? coState(g).over : g.type === 'c80' ? c80State(g).over : hitState(g).over;
+  const done = isOver(g);
   if (!done) return persist(g);
   S.cur = null;                                   // erst Spiel schließen, dann speichern (löst Neuzeichnen aus)
   U.result = { g, win: winnerOf(g) };
@@ -64,6 +72,7 @@ function afterVisit(g: Game) {
 }
 
 function push(g: Game, v: Visit) {
+  if (editing(g)) return void applyEdit(v);
   announce(g, visitCall(g, v));
   g.visits.push(v); g.buf = [];
   if (board.on && !g.tournament) {
@@ -105,7 +114,7 @@ function undo(g: Game) {
   if (isBot(currentPlayer(g))) { if (botTimer) { clearTimeout(botTimer); botTimer = null; } g.buf = []; }
   // Am Board: die laufende Aufnahme wird Dart für Dart korrigiert, eine gebuchte kommt vollständig zurück
   const atBoard = boardActive(g);
-  if (atBoard && g.buf?.length) return toast('Zum Korrigieren den Dart antippen');
+  if (atBoard && g.buf?.length) return toast('Zum Korrigieren den Dart antippen, frühere Aufnahmen über „Korrigieren“');
   if (g.buf?.length) { g.buf.pop(); return persist(g); }
   // Aufnahmen des Computers mit zurücknehmen, bis die letzte eigene Aufnahme weg ist
   while (g.visits.length && isBot(g.visits[g.visits.length - 1].playerId)) g.visits.pop();
@@ -118,6 +127,41 @@ function undo(g: Game) {
   else if (v.darts && v.darts.length) g.buf = atBoard ? [...v.darts] : v.darts.slice(0, -1);
   T().inp = '';
   persist(g);
+}
+
+/** Korrigierte Aufnahme einsetzen und alles danach neu rechnen; fällt dabei etwas weg, vorher fragen */
+async function applyEdit(v: Visit) {
+  const t = T(), e = t.edit as Edit, i = e.i!, g = S.cur;
+  if (!g || g.id !== e.game || i >= g.visits.length) { t.edit = null; return rerender(); }
+  let c = correctVisit(g, i, v);
+  const n = (k: number) => (k === 1 ? 'eine spätere Aufnahme' : `${k} spätere Aufnahmen`);
+  const notes = [
+    c.cut ? html`<b>Ab hier geht es neu weiter:</b> ${n(c.cut)} ${c.cut === 1 ? 'passt' : 'passen'} nicht mehr zum Spielstand und ${c.cut === 1 ? 'fällt' : 'fallen'} weg.` : null,
+    c.bust ? html`Durch den neuen Rest ${c.bust === 1 ? 'ist' : 'sind'} ${n(c.bust)} überworfen.` : null,
+    c.unsure ? html`Beim Überwerfen sind die Punkte nicht gespeichert, ${n(c.unsure)} ${c.unsure === 1 ? 'bleibt' : 'bleiben'} deshalb überworfen. Bitte prüfen.` : null,
+  ].filter(x => x !== null);
+  if (notes.length && await choose('Korrektur übernehmen?', html`${notes.map((x, k) => html`${k ? html`<br>` : nothing}${x}`)}`, [
+    { v: 'y', l: 'Übernehmen', cls: 'pri' }, { v: 'n', l: 'Abbrechen' }]) !== 'y') return;
+  if (S.cur !== g || t.edit !== e) return;
+  c = correctVisit(g, i, v);                       // das Board kann inzwischen weitergezählt haben
+  if (botTimer) { clearTimeout(botTimer); botTimer = null; g.buf = []; }
+  const fromBoard = !!g.board && shownDarts(g, g.board).join() === (g.buf ?? []).join();
+  // Erkennungsquote: Korrektur mitzählen, weggefallene Aufnahmen abziehen
+  for (const [k, r] of Object.entries(g.reads ?? {})) {
+    if (Number(k) === i && e.turn) { addRecog(recog(r), -1); addRecog(recog(e.turn.entries)); g.reads![i] = e.turn.entries; }
+    else if (Number(k) >= c.visits.length) { addRecog(recog(r), -1); delete g.reads![Number(k)]; }
+  }
+  g.visits = c.visits;
+  // Angefangene Aufnahme behalten, wenn sie noch zum neuen Stand passt
+  if (c.cut) { g.buf = []; t.fix = null; if (g.board) closeTurn(g.board); }
+  else if (fromBoard) g.buf = shownDarts(g, g.board!);
+  else if (g.type === 'atc' || g.type === 'bob') g.buf = hitDarts(g, g.buf ?? []);
+  else if ((g.type === 'x01' || isCo(g)) && x01EvalDarts(g, g.buf ?? []).state !== 'open') g.buf = [];
+  t.inp = ''; t.mod = 1;
+  t.edit = c.cut ? null : { game: g.id, i: null } satisfies Edit;
+  toast('Aufnahme korrigiert');
+  afterVisit(g);
+  if (S.cur === g && c.cut && x01BullDue(g)) void bullOff(g);
 }
 
 async function x01Total(g: Game, score: number) {
@@ -603,9 +647,66 @@ function lastScores(g: Game, pid: string, leg?: number, n = 5) {
   return html`<div class="last ${n > 5 ? 'l10' : ''}">${vs.map((v, i) => html`<span class=${`${i ? '' : 'new'}${v.bust ? ' bust' : ''}${v.score >= 100 ? ' hi' : ''}`} title=${v.bust ? 'überworfen' : ''}>${v.bust ? 'Bust' : v.finish && !v.dartsThrown ? 'Bull' : v.score}</span>`)}</div>`;
 }
 
-function gameView(g: Game) {
-  const t = T(), cp = currentPlayer(g), sum = summarize(g);
-  if (!RO) scheduleBot(g);
+/** Liste aller Aufnahmen, neueste zuerst; eine antippen und ändern */
+function editList(g: Game) {
+  const t = T(), count: Record<string, number> = {};
+  const rows = g.visits.map((v, i) => ({ v, i, n: (count[v.playerId + ':' + (g.type === 'x01' ? v.leg : '')] = (count[v.playerId + ':' + (g.type === 'x01' ? v.leg : '')] ?? 0) + 1) }));
+  const legs = g.type === 'x01' && g.visits.some(v => v.leg > 0);
+  const val = (v: Visit) => (v.bust ? 'Bust' : g.type === 'c80' ? (v.finish ? '✓ Check' : 'Kein Check') : g.type === 'cri' ? `${v.score} ${v.score === 1 ? 'Mark' : 'Marks'}`
+    : g.type === 'atc' || g.type === 'bob' ? `${v.score} Treffer` : g.type === 'atw' || g.type === 'wu' ? points(v.score) : String(v.score));
+  return html`<div class="card vlist"><div class="inphead"><b>Welche Aufnahme ist falsch?</b><button class="pri" @click=${() => { t.edit = null; t.inp = ''; rerender(); }}>Fertig</button></div>
+    <div class="vrows">${rows.filter(r => canCorrect(r.v)).reverse().map(({ v, i, n }) => html`<button @click=${() => openEdit(g, i)}>
+      <span class="vn"><b>${pname(v.playerId)}</b><small>${legs ? `Leg ${v.leg + 1} · ` : ''}${n}. Aufnahme</small></span>
+      <span class="ds">${v.darts?.length ? v.darts.map(d => dartLabel(d)).join(' · ') : ''}</span><b class="sc ${v.bust ? 'bust' : ''}">${val(v)}${v.finish && g.type !== 'c80' ? ' ✓' : ''}</b><span aria-hidden="true">✎</span></button>`)}</div>
+    <p class="mut small">Spätere Aufnahmen bleiben stehen, der Spielstand wird neu berechnet.</p></div>`;
+}
+
+function openEdit(g: Game, i: number) {
+  const t = T(), v = g.visits[i], reads = g.reads?.[i], before = gameBefore(g, i);
+  const e: Edit = { game: g.id, i, g: before, fix: null };
+  before.inputMode = 'visit';
+  if (reads || v.darts) {
+    before.inputMode = 'darts';
+    e.turn = newTurn();
+    reopen(e.turn, reads ?? v.darts!.map(d => ({ d })), v.darts?.length ?? 0);
+  }
+  t.edit = e; t.inp = ''; t.mod = 1; rerender();
+}
+
+/** Aufnahme mit Einzeldarts: den falschen Dart antippen und ersetzen, wie am Board */
+function editDarts(e: Edit, raw: boolean) {
+  const t = T(), g = e.g!, E = e.turn!.entries, n = E.length, fix = e.fix, hits = (g.type === 'atc' || g.type === 'bob') && !raw;
+  const shown = hits ? hitDarts(g, E.map(x => x.d)) : E.map(x => x.d);
+  const put = (d: Dart) => { setEntry(e.turn!, fix!, d); e.fix = null; t.mod = 1; rerender(); };
+  const done = () => push(g, hits ? hitVisit(g, shown) : boardVisit(g, shown));
+  return html`<div class="card inp"><div class="mut small">Falschen Dart antippen und neu eingeben</div>
+    <div class="vis bvis ${typeof fix === 'number' ? 'edit' : ''}">${[0, 1, 2].map(i => html`<button class="${E[i] ? 'in' : ''} ${fix === i ? 'fix' : ''}" ?disabled=${i > n}
+      title=${E[i] ? 'Dart korrigieren' : 'Fehlenden Dart eintragen'} @click=${() => { e.fix = fix === i ? null : i; t.mod = 1; rerender(); }}>${E[i] ? dartLabel(shown[i]) : i === n ? '+' : ''}</button>`)}</div>
+    ${typeof fix !== 'number' ? html`<button class="pri wide" @click=${done}>Aufnahme übernehmen</button>`
+      : hits ? html`<div class="hits two"><button class="pri" @click=${() => put('S1')}>Treffer</button><button @click=${() => put('M')}>Daneben</button></div>` : dartsPad(g, put)}</div>`;
+}
+
+function editView(g: Game, e: Edit) {
+  const t = T(), back = () => { t.edit = { game: g.id, i: null } satisfies Edit; t.inp = ''; rerender(); };
+  U.keyHandler = null;
+  if (e.i === null || !e.g) return html`<div class="gbar"><h2>Korrigieren</h2></div>${editList(g)}`;
+  const v = g.visits[e.i], raw = !!g.reads?.[e.i];
+  if (e.turn) { const d = e.turn.entries.map(x => x.d); e.g.buf = g.type === 'atc' || g.type === 'bob' ? shownDarts(e.g, raw ? e.turn : { ...e.turn, entries: hitDarts(e.g, d).map(x => ({ d: x })) }) : d; }
+  const was = v.darts?.length ? v.darts.map(d => dartLabel(d)).join(' · ') : v.bust ? 'überworfen' : g.type === 'c80' ? (v.finish ? 'Check' : 'kein Check') : g.type === 'atc' || g.type === 'bob' ? `${v.score} Treffer` : points(v.score);
+  return html`<div class="gbar"><h2>Korrigieren: ${pname(v.playerId)}</h2><div class="rs"><button @click=${back}>← Andere Aufnahme</button><button @click=${() => { t.edit = null; t.inp = ''; rerender(); }}>Abbrechen</button></div></div>
+    <p class="vwas">Bisher eingetragen: <b>${was}</b> <span class="mut small">Angezeigt wird der Stand vor dieser Aufnahme.</span></p>
+    ${gameView(e.g, e.turn ? editDarts(e, raw) : undefined)}`;
+}
+
+function gameView(g: Game, editInp?: TemplateResult): TemplateResult {
+  const t = T(), edit = !RO && editing(g);
+  if (!RO && !edit && t.edit) {
+    const e = t.edit as Edit;
+    if (e.game === g.id && g.visits.length > (e.i ?? 0)) return editView(g, e);
+    t.edit = null;
+  }
+  const cp = currentPlayer(g), sum = summarize(g);
+  if (!RO && !edit) scheduleBot(g);
   if (!RO) U.keyHandler = null;
   const switchMode = () => { g.inputMode = g.inputMode === 'darts' ? 'visit' : 'darts'; g.buf = []; t.inp = ''; setInputMode(g.inputMode); persist(g); };
   const tour = g.tournament && S.tournaments.find(x => x.id === g.tournament!.id);
@@ -613,6 +714,7 @@ function gameView(g: Game) {
     <div class="gbar"><h2>${GN[g.type]}${g.type === 'x01' ? ` ${(g.cfg as X01Cfg).start} ${(g.cfg as X01Cfg).dout ? 'DO' : 'SO'} · Leg ${x01State(g).leg + 1}` : ''}${g.type === 'atc' ? ' · ' + { S: 'Segment', E: 'Nur Single', D: 'Doppel', T: 'Triple' }[(g.cfg as AtcCfg).v] : ''}${hitNeed(g) > 1 ? ` · ${hitNeed(g)}×` : ''}${g.type === 'hs' || g.type === 'wu' ? ` · ${(g.cfg as HsCfg | WuCfg).rounds} Runden` : ''}${g.type === 'c80' ? ` · ${(g.cfg as C80Cfg).targets.length} Zahlen` : ''}${isCo(g) ? ` · ${(g.cfg as CoCfg).attempts} Versuche${g.type === 'c121' && (g.cfg as CoCfg).safe ? ' · Safehouse' : ''}` : ''}</h2>
     ${RO ? nothing : html`<div class="rs">${g.type !== 'cri' && g.type !== 'c80' && !boardActive(g) ? html`<button title="Eingabeart wechseln" @click=${switchMode}>${g.inputMode === 'darts' ? 'Einzeldarts ⇄' : 'Aufnahme ⇄'}</button>` : nothing}
       ${g.visits.length === 0 && g.pids.length > 1 ? html`<button title="Wer anfängt, solange noch nicht geworfen wurde" @click=${() => swapStarter(g)}>⇄ Anwurf tauschen</button>` : nothing}
+      ${g.visits.some(canCorrect) ? html`<button title="Eine frühere Aufnahme ändern" @click=${() => { t.edit = { game: g.id, i: null } satisfies Edit; t.inp = ''; t.fix = null; rerender(); }}>✎ Korrigieren</button>` : nothing}
       <button @click=${() => undo(g)}>↶ Rückgängig</button><button class="dang" @click=${() => abort(g)}>Beenden</button></div>`}</div>`;
   let sb: TemplateResult, inp: TemplateResult;
   if (g.type === 'x01') {
@@ -708,6 +810,7 @@ function gameView(g: Game) {
       : html`<div class="hits">${[0, 1, 2, 3].map(n => html`<button @click=${() => push(g, hitVisit(g, n))}>${n}</button>`)}</div>
         <p class="mut small" style="text-align:center">Treffer in dieser Aufnahme${need > 1 ? ` (nach ${need} Treffern geht es ein Feld weiter)` : around ? ' (jeder Treffer rückt ein Feld weiter)' : ''}</p>`}</div>`;
   }
+  if (edit) return html`<div class="gm vedit ${g.type === 'x01' && g.pids.length === 2 ? 'duo' : ''}">${sb}${editInp ?? inp}</div>`;
   // Board verbunden: gleiche Eingabe für alle Spielarten; sonst normale Eingabe mit Hinweis
   if (!RO && !g.tournament && board.on) {
     if (boardActive(g)) {

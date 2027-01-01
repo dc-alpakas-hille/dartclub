@@ -308,7 +308,7 @@ function liveTick() {
   // Nur Turnierspiele (auch Doppel/Spaßturnier) sind live, Trainingsspiele bleiben privat
   const g = S.cur && S.cur.tournament && S.who ? S.cur : null;
   const lv = g?.visits.at(-1);
-  const sig = g ? `${g.id}|${g.visits.length}|${lv?.seq}|${lv?.score}|${lv?.playerId}|${g.buf?.join(',') ?? ''}` : '';
+  const sig = g ? `${g.id}|${g.visits.length}|${lv?.seq}|${lv?.score}|${lv?.playerId}|${g.visits.reduce((n, v) => n + v.score, 0)}|${g.buf?.join(',') ?? ''}` : '';
   if (sig === liveSig) return;
   liveSig = sig;
   if (liveTimer) clearTimeout(liveTimer);
