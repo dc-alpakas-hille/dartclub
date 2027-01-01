@@ -10,13 +10,14 @@ import { addOwn, countPrivateToggle, editOwn } from '../players';
 import { GN } from './training';
 import { gameHeat, heatCard } from './heat';
 import { bestPage, extGamePage } from './best';
+import { drawProgress, progressCard } from './progress';
 
 const LIGA_KEY = 'dartclub.liga';
 const withLiga = () => { try { return localStorage.getItem(LIGA_KEY) === '1'; } catch { return false; } };
 
 /** Einträge eines Spielers: Training/Turniere aus games, Liga aus liga_stats. club: für Vereinslisten, ohne ausgeblendete Spiele.
- *  only 'own': nur Spiele mit eigenen Spielern (private Statistik) */
-export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto' | 'own', club = false): Rec[] {
+ *  only 'own': nur Spiele mit eigenen Spielern (private Statistik). every: auch Spiele ohne Wert in der Hauptkennzahl (z. B. 121 ohne Check) */
+export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 'train' | 'auto' | 'own', club = false, every = false): Rec[] {
   const out: Rec[] = [];
   if (only !== 'liga' && only !== 'auto') for (const g of S.games) {
     if (g.type !== type || g.date < from || !g.pl[pid] || !g.inStats || (only === 'own' ? !g.priv : !(club ? inClubLists : inNormalStats)(pid, g))) continue;
@@ -31,7 +32,7 @@ export function recs(pid: string, type: GameType, from: string, only?: 'liga' | 
     if (l.playerId !== pid || l.date < from) continue;
     out.push({ date: l.date, type, source: 'liga', s: l.summary, y: METRIC.x01.v(l.summary), label: l.label ?? undefined, extId: l.id, games: l.games });
   }
-  return out.filter(r => Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
+  return out.filter(r => every || Number.isFinite(r.y)).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Alle geworfenen Darts eines Spielers über alle Spielarten, auch aus Spielen ohne Wertung (z. B. 121 ohne Check).
@@ -122,6 +123,10 @@ function vereinView(t: GameType, from: string) {
     ${rows.length ? html`<p class="mut small">Sortiert nach ${sc < 0 ? 'Einheiten' : cols[sc].l}. ${M.unit} ist die Hauptkennzahl für ${GN[t]}. Namen antippen für die Einzelstatistik.</p>` : nothing}`;
 }
 
+/** Alle Spiele für die Karte „Fortschritt“; Liga und Autodarts immer dabei, weil die Karte sie getrennt zeigt */
+const progRecs = (pid: string, t: GameType, own: boolean): Rec[] => (own ? recs(pid, t, '0000', 'own', false, true)
+  : [...recs(pid, t, '0000', 'train', false, true).filter(r => r.source !== 'auto'), ...(t === 'x01' ? [...recs(pid, t, '0000', 'auto'), ...recs(pid, t, '0000', 'liga')] : [])]);
+
 let ro: ResizeObserver | null = null;
 function drawChart() {
   const s = document.getElementById('ch') as SVGSVGElement | null;
@@ -146,9 +151,10 @@ function drawChart() {
   s.innerHTML = h;
 }
 export function afterStatRender() {
-  const s = document.getElementById('ch');
-  if (!s) return;
-  ro?.disconnect(); ro = new ResizeObserver(drawChart); ro.observe(s); drawChart();
+  ro?.disconnect();
+  const draw = () => { drawChart(); drawProgress(); }, els = ['ch', 'pg'].map(id => document.getElementById(id)).filter(e => e !== null);
+  if (!els.length) return;
+  ro = new ResizeObserver(draw); els.forEach(e => ro!.observe(e)); draw();
 }
 
 async function delGame(id: string, date: string) {
@@ -328,6 +334,7 @@ export function statistikView() {
     <p class="mut small">Grüne Punkte sind ${own ? 'Spiele mit eigenen Spielern' : 'Training und Turniere'}${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga && !own ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend.${own ? '' : ' Zählt zu Hause und im Vereinsheim gleichermaßen.'}</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
+    ${progressCard(t, progRecs(pid, t, own))}
     ${heatCard(pid, g => g.date >= from && (own ? !!g.priv : inNormalStats(pid, g)), t)}
     ${highTable(t, l)}
     ${t === 'c80' ? c80Table(l) : t === 'atc' ? atcTable(l) : t === 'atw' ? atwTable(l) : nothing}
