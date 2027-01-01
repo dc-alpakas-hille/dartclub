@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROGRESS, buckets, progress } from './progress';
+import { PROGRESS, buckets, progress, seasonIndex, seasonProgress } from './progress';
 import type { Rec } from './stats';
 import { addDays } from '../lib/util';
 
@@ -31,5 +31,35 @@ describe('Fortschritt', () => {
   it('überspringt Tage ohne Wert, z. B. ohne Darts aufs Doppel', () => {
     expect(buckets(run([50]), PROGRESS.x01[3], 'month')).toEqual([]);
     expect(progress(run([50]), PROGRESS.x01[3])).toEqual({ state: 'few', missing: 8 });
+  });
+});
+
+describe('Saisonvergleich', () => {
+  // wie in league_seasons: ODL 2025 mit drei Runden, MKL mit einer Saison
+  const ends = [['odl', '2025-08-31'], ['odl', '2026-01-10'], ['odl', '2026-02-28'], ['mkl', '2026-01-17']].map(([team_id, d]) => ({ team_id, archived_at: d + 'T12:00:00Z' }));
+  const at = (date: string, a: number, teamId = 'odl'): Rec => ({ ...x(date, a * 30), source: 'liga', teamId });
+  const many = (from: string, v: number[], team?: string) => v.map((a, i) => at(addDays(from, i * 7), a, team));
+  it('fasst Runden einer Saison zusammen und trennt je Mannschaft', () => {
+    expect(['2025-03-03', '2025-09-24', '2026-02-11', '2026-02-28', '2026-03-25'].map(d => seasonIndex(at(d, 50), ends))).toEqual([1, 1, 1, 1, 0]);
+    expect(seasonIndex(at('2026-02-20', 50, 'mkl'), ends)).toBe(0);
+    expect(seasonIndex(at('2025-02-20', 50, 'neu'), ends)).toBe(0);
+  });
+  it('trennt die Saison 2026 von den Runden davor, sobald sie abgeschlossen ist', () => {
+    const e = [...ends, { team_id: 'odl', archived_at: '2026-12-31T12:00:00Z' }];
+    expect(['2025-09-24', '2026-02-11', '2026-03-25', '2027-02-01'].map(d => seasonIndex(at(d, 50), e))).toEqual([2, 2, 1, 0]);
+  });
+  it('vergleicht Saisons an ihrer Grenze statt in der Mitte der Spieltage', () => {
+    const l = [...many('2025-09-01', [50, 51, 50, 51]), ...many('2026-03-25', [58, 59, 58, 59, 58, 59, 58, 59])];
+    expect(seasonProgress(l, avg, ends)).toMatchObject({ current: true, r: { state: 'better', diff: 8, before: { days: 4 }, now: { days: 8 } } });
+  });
+  it('nimmt vor dem ersten Spieltag der neuen Saison die beiden letzten', () => {
+    const e = [...ends, { team_id: 'odl', archived_at: '2026-12-31T12:00:00Z' }];
+    expect(seasonProgress([...many('2025-09-01', [50, 51, 50, 51]), ...many('2026-03-25', [50, 51, 50, 51])], avg, e)).toMatchObject({ current: false, r: { state: 'same' } });
+  });
+  it('meldet fehlende Tage je Saison und nichts ohne Vorsaison', () => {
+    expect(seasonProgress([...many('2025-09-01', [50, 51, 50, 51]), ...many('2026-03-25', [50])], avg, ends)?.r).toEqual({ state: 'few', missing: 3, side: 'now' });
+    expect(seasonProgress([...many('2025-09-01', [50]), ...many('2026-03-25', [50, 50, 50, 50])], avg, ends)?.r).toEqual({ state: 'few', missing: 3, side: 'before' });
+    expect(seasonProgress(many('2026-03-25', [50, 50, 50, 50]), avg, ends)).toBeNull();
+    expect(seasonProgress([], avg, ends)).toBeNull();
   });
 });
