@@ -456,3 +456,11 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
 .tgt.wb .num{font-size:clamp(64px,12vw,120px)}.tgt.wb .tboard{max-width:360px;margin:0 auto}
 .hdots{display:inline-flex;gap:6px;margin:2px 0 6px}.hdots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--a)}.hdots i.on{background:var(--a)}
 @media (orientation:landscape) and (min-width:820px) and (min-height:480px){.ingame .tgt.wb .tboard{max-width:min(100%,48vh)}}
+/* Frühere Aufnahmen korrigieren */
+.vlist .inphead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.vrows{display:grid;gap:6px;max-height:65vh;overflow:auto}
+.vrows button{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;text-align:left;min-height:52px;padding:6px 12px}
+.vrows .vn{min-width:0}.vrows .vn b,.vrows .vn small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vrows small,.vrows .ds{color:var(--mut);font-weight:400}
+.vrows .sc{font:700 24px/1 "Barlow Condensed","Arial Narrow",system-ui,sans-serif}.vrows .sc.bust{color:var(--r)}
+.vwas{margin:0 0 8px}
+@media (max-width:600px){.vwas .small,.ingame .vedit .pc .last{display:none}.ingame .gbar .rs button{flex:1 1 auto}}
