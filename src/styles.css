@@ -471,3 +471,8 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
 .tboard.heat text{pointer-events:none}
 .heatkey{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px}
 .heatkey i{width:120px;height:10px;border-radius:5px;background:linear-gradient(90deg,#3a1d08,#964208,#e07018,#faa046,#ffeccd)}
+/* Statistik: Fortschritt */
+.prog .seg{margin:8px 0}.prog .ctl{margin:12px 0 0}.prog .fig{height:220px;touch-action:pan-y}
+.prog .verdict{font-size:22px;font-weight:700;margin:12px 0 4px}.prog .verdict.better{color:var(--g)}.prog .verdict.worse{color:var(--r)}
+.prog dl{display:grid;grid-template-columns:repeat(2,minmax(0,220px));gap:8px 20px;margin:8px 0}.prog dt{color:var(--mut);font-size:13px}.prog dd{margin:0;font-size:28px}
+.prog summary{cursor:pointer;min-height:40px;line-height:40px}
