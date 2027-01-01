@@ -464,3 +464,10 @@ board-live.front img{position:absolute;opacity:0;pointer-events:none}
 .vrows .sc{font:700 24px/1 "Barlow Condensed","Arial Narrow",system-ui,sans-serif}.vrows .sc.bust{color:var(--r)}
 .vwas{margin:0 0 8px}
 @media (max-width:600px){.vwas .small,.ingame .vedit .pc .last{display:none}.ingame .gbar .rs button{flex:1 1 auto}}
+/* Heatmap der Kamera-Würfe: dunkles Board in echten Maßen, nur die Würfe haben Farbe */
+.heatbox{display:grid;gap:16px;align-items:start}.heatbox>div{width:100%;max-width:520px;margin:0 auto}
+@media (min-width:760px){.heatbox{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}}
+.tboard.heat .da{fill:#1b1b1b}.tboard.heat .li{fill:#2b2b2b}.tboard.heat .wire{fill:transparent;stroke:#8a8a8a;stroke-width:.8}.tboard.heat .wire:hover{stroke:#fff;stroke-width:2}
+.tboard.heat text{pointer-events:none}
+.heatkey{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:6px}
+.heatkey i{width:120px;height:10px;border-radius:5px;background:linear-gradient(90deg,#3a1d08,#964208,#e07018,#faa046,#ffeccd)}

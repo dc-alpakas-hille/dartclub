@@ -25,6 +25,7 @@ import { targetBoard, targetFrame } from '../target';
 import { fmt, uuid } from '../../lib/util';
 import { U, choose, rerender, toast } from '../core';
 import { addGuest, addOwn, countPrivateToggle } from '../players';
+import { gameHeat } from './heat';
 import { atcTries, c80Tries, gameTable, x01Report } from './report';
 
 export const GN: Record<GameType, string> = { x01: 'X01', cri: 'Cricket', atc: 'Around the Clock', atw: 'Around the World', bob: "Bob's 27", hs: 'Highscore', c121: '121', c170: '170', c80: 'Check80', wu: 'Warmup' };
@@ -861,6 +862,7 @@ function resultView() {
           ${g.pids.length > 1 ? html`<button @click=${() => chooseStarter(g)}>Nochmal, Anwurf wählen</button>` : nothing}`}
       <button @click=${() => { U.result = null; rerender(); }}>Anderes Spiel</button>
       ${g.stats === false ? nothing : html`<button @click=${() => { U.result = null; U.st = { per: 90, ...(U.st ?? {}), t: g.type, p: g.pids.includes(S.who?.player ?? '') ? S.who!.player : g.pids[0] }; location.hash = 'statistik'; }}>Zur Statistik</button>`}</div>
+    ${gameHeat(g, pname)}
 `;
 }
 

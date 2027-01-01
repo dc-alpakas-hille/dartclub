@@ -10,7 +10,8 @@ import { upgradeGame, summarize, winnerOf, legsOf } from '../domain/engine';
 import type { TourCfg, Tournament, TourResult } from '../domain/tournament';
 import type { Appearance, RuleCtx } from '../domain/rules';
 import { botName, isBot } from '../domain/bot';
-import type { Game, GameType, Summary, X01Summary } from '../domain/types';
+import { spotsOf } from '../domain/board';
+import type { Game, GameType, Summary, X01Summary, XY } from '../domain/types';
 import { debounce, today, uuid, ymd } from '../lib/util';
 import { syncRecog } from './recog';
 import { invoke, sb } from './supabase';
@@ -174,6 +175,7 @@ export async function flush() {
       fails = 0;
       if (S.authErr) S.authErr = false;
       outbox.shift();
+      if (op.kind === 'rpc' && op.fn === 'save_game') spotsV++;
       S.pending = outbox.length; saveOutbox(); emit();
     }
   } catch (e) {
@@ -253,6 +255,7 @@ async function loadMatches() {
   S.eventRsvps = Object.fromEntries(ers.map(r => [r.event_id + '|' + r.player_id, r.status]));
 }
 async function loadGames() {
+  spotsV++;
   const rows = await all<any>((a, b) => sb.from('games')
     .select('id,type,started_at,source,tournament_id,complete,in_stats,private,game_players(player_id,won,summary)').order('started_at').range(a, b));
   const fresh: GameRow[] = rows.map(g => ({
@@ -574,9 +577,9 @@ export function finishGame(g: Game, complete: boolean) {
     started_at: g.startedAt, ended_at: new Date().toISOString(), complete, in_stats: g.stats !== false,
     input_mode: allDarts ? 'darts' : noDarts ? 'visit' : null, device: S.who?.device ?? null,
     players: pids.map(p => ({ player_id: p, seat: g.pids.indexOf(p), won: p === win, summary: sums[p] })),
-    visits: g.visits.filter(v => !isBot(v.playerId)).map(v => ({
+    visits: g.visits.map((v, i) => ({ ...v, spots: spotsOf(g.reads?.[i]) })).filter(v => !isBot(v.playerId)).map(v => ({
       seq: v.seq, player_id: v.playerId, leg: v.leg, score: v.score, darts: v.darts ?? null, darts_thrown: v.dartsThrown,
-      double_darts: v.doubleDarts, bust: v.bust, finish: v.finish, rest_before: v.restBefore ?? null, target: v.target ?? null,
+      double_darts: v.doubleDarts, bust: v.bust, finish: v.finish, rest_before: v.restBefore ?? null, target: v.target ?? null, spots: v.spots ?? null,
     })),
   };
   if (g.tournament && complete && g.type === 'x01') {
@@ -626,7 +629,7 @@ export async function loadGameDetail(id: string): Promise<{ g: Game; minutes: nu
   const [gm, gp, vs] = await Promise.all([
     sb.from('games').select('id,type,cfg,started_at,ended_at,tournament_id,match_key').eq('id', id),
     sb.from('game_players').select('player_id,seat').eq('game_id', id),
-    sb.from('visits').select('seq,player_id,leg,score,darts,darts_thrown,double_darts,bust,finish,rest_before,target').eq('game_id', id).order('seq'),
+    sb.from('visits').select('seq,player_id,leg,score,darts,darts_thrown,double_darts,bust,finish,rest_before,target,spots').eq('game_id', id).order('seq'),
   ]);
   const row = (gm.data ?? [])[0];
   if (gm.error || !row) throw new Error(gm.error?.message ?? 'Spiel nicht gefunden');
@@ -634,10 +637,28 @@ export async function loadGameDetail(id: string): Promise<{ g: Game; minutes: nu
   const g: Game = {
     id: row.id, type: row.type, cfg: row.cfg, pids, startedAt: row.started_at, inputMode: 'visit',
     visits: (vs.data ?? []).sort((a, b) => a.seq - b.seq).map(v => ({ seq: v.seq, playerId: v.player_id, leg: v.leg, score: v.score, darts: v.darts ?? undefined,
-      dartsThrown: v.darts_thrown, doubleDarts: v.double_darts, bust: v.bust, finish: v.finish, restBefore: v.rest_before ?? undefined, target: v.target ?? undefined })),
+      dartsThrown: v.darts_thrown, doubleDarts: v.double_darts, bust: v.bust, finish: v.finish, restBefore: v.rest_before ?? undefined, target: v.target ?? undefined, spots: v.spots ?? undefined })),
   };
   const minutes = row.ended_at ? Math.max(1, Math.round((Date.parse(row.ended_at) - Date.parse(row.started_at)) / 60000)) : null;
   return { g, minutes };
+}
+/** Einstiche aus dem Board-Modus für die Heatmap, je Spieler erst beim Ansehen geladen. spotsV: Spiele haben sich geändert, neu holen */
+export interface SpotRow { gameId: string; spots: (XY | null)[] }
+let spotsV = 0;
+const spotCache = new Map<string, { v: number; rows: SpotRow[] | null; err: boolean }>();
+export function playerSpots(pid: string): { rows: SpotRow[] | null; err: boolean } {
+  const key = `${S.who?.player ?? S.who?.device ?? ''}|${pid}`, c = spotCache.get(key) ?? { v: -1, rows: null, err: false };
+  if (c.v !== spotsV) {
+    const v = c.v = spotsV;
+    spotCache.set(key, c);
+    all<any>((a, b) => sb.from('visits').select('game_id,seq,spots').eq('player_id', pid).not('spots', 'is', null).order('game_id').order('seq').range(a, b))
+      .then(rows => { if (c.v === v) { c.rows = rows.map(r => ({ gameId: r.game_id, spots: r.spots })); c.err = false; emit(); } },
+        () => { if (c.v === v) { c.err = true; emit(); } });
+  }
+  // Noch nicht hochgeladene Spiele dieses Geräts gleich mitzeigen
+  const have = new Set(c.rows?.map(r => r.gameId)), mine = outbox.flatMap(o => (o.kind === 'rpc' && o.fn === 'save_game' ? [o.args.p as any] : []))
+    .filter(p => !have.has(p.id)).flatMap(p => p.visits.filter((v: any) => v.player_id === pid && v.spots).map((v: any) => ({ gameId: p.id, spots: v.spots })));
+  return { rows: c.rows && mine.length ? [...c.rows, ...mine] : c.rows ?? (mine.length ? mine : null), err: c.err };
 }
 /** Admin: doppelten Spieler in einen anderen übernehmen (alle Daten wandern mit) */
 export async function mergePlayers(from: string, into: string) {

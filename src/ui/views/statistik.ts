@@ -8,6 +8,7 @@ import { WD, addDays, dLong, dShort, fmt, parseYmd, today } from '../../lib/util
 import { U, confirm, rerender, toast } from '../core';
 import { addOwn, countPrivateToggle, editOwn } from '../players';
 import { GN } from './training';
+import { gameHeat, heatCard } from './heat';
 import { bestPage, extGamePage } from './best';
 
 const LIGA_KEY = 'dartclub.liga';
@@ -191,7 +192,7 @@ export function reportPage(back: string, sub = '') {
   return html`<div class="head"><div><button class="lnk" @click=${leave}>← ${back}</button>
     <h2>${x01 ? g.pids.map(p => `${nm(p)} ${sum.get(p)}`).join(' : ') : `${GN[g.type]} · ${g.pids.map(nm).join(', ')}`}</h2><div class="mut small">${sub ? sub + ' · ' : ''}${dShort(g.startedAt.slice(0, 10))}${!x01 && minutes ? ` · Dauer ${minutes} Min.` : ''}</div></div></div>
     ${partial ? html`<p class="mut small">In diesem Spiel hat jemand von außerhalb des Vereins mitgespielt. Die Werte dazu sind privat.</p>` : nothing}
-    ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : g.type === 'atc' ? atcTries(g, nm) : nothing}${visitTable(g, nm)}`}`;
+    ${x01 ? x01Report(g, nm, minutes) : html`${gameTable(g, winnerOf(g), nm)}${g.type === 'c80' ? c80Tries(g, nm) : g.type === 'atc' ? atcTries(g, nm) : nothing}${visitTable(g, nm)}`}${gameHeat(g, nm)}`;
 }
 
 /** 180er, 140+, 100+ … im Schnitt pro Spiel */
@@ -327,6 +328,7 @@ export function statistikView() {
     <p class="mut small">Grüne Punkte sind ${own ? 'Spiele mit eigenen Spielern' : 'Training und Turniere'}${t === 'x01' && l.some(r => r.source === 'auto') ? ', blaue Rauten Spiele aus Autodarts' : ''}${t === 'x01' && liga && !own ? ', gelbe Quadrate Ligaspiele aus 3K' : ''}. Die rote Linie zeigt den Trend.${own ? '' : ' Zählt zu Hause und im Vereinsheim gleichermaßen.'}</p>
     <div class="kpis">${l.length ? kpis(t, l, fmt).map(kpiCard) : html`<p class="mut">Keine Einheiten im Zeitraum.</p>`}</div>
     <div class="card"><div class="fig"><svg id="ch" role="img" aria-label=${'Verlauf ' + M.unit}></svg></div></div>
+    ${heatCard(pid, g => g.date >= from && (own ? !!g.priv : inNormalStats(pid, g)), t)}
     ${highTable(t, l)}
     ${t === 'c80' ? c80Table(l) : t === 'atc' ? atcTable(l) : t === 'atw' ? atwTable(l) : nothing}
     <section class="card" style="margin-top:14px"><h3 class="h3">Letzte Einheiten</h3>

@@ -1,12 +1,12 @@
 import { atcAt, atwVisit, criVisit, currentPlayer, hitState, hitTargetDart, hitVisit, hsVisit, isCo, singleOnly, wuVisit, x01EvalDarts, x01VisitFromDarts } from './engine';
 import { parseDart } from './darts';
-import type { Dart, Game, Visit } from './types';
+import type { Dart, Game, Visit, XY } from './types';
 
 /**
  * Board-Modus: Würfe aus OpenDarts (Kameras am Board) in Aufnahmen der App übersetzen.
  * OpenDarts schickt bei jeder Änderung den vollständigen Stand der laufenden Aufnahme (docs/RETAIL_API.md dort).
  */
-export interface BoardDart { label?: string; sector: number; ring: string; value?: number; /** in OpenDarts von Hand geändert */ corrected?: boolean }
+export interface BoardDart { label?: string; sector: number; ring: string; value?: number; /** in OpenDarts von Hand geändert */ corrected?: boolean; /** Einstich, von src/data/board.ts aus der Wurfmeldung ergänzt */ xy?: XY }
 export interface BoardState { type: 'state'; event: string; status: string; running?: boolean; visit: string | null; n_darts: number; darts: BoardDart[] }
 
 /**
@@ -14,7 +14,7 @@ export interface BoardState { type: 'state'; event: string; status: string; runn
  * Für die Erkennungsquote: src = was die Kameras gelesen haben (null = nichts Lesbares), hand = nicht erkannt und nachgetragen,
  * pad = beim Zurückholen einer Aufnahme als daneben aufgefüllt
  */
-export interface Entry { d: Dart; i?: number; fix?: boolean; unread?: boolean; src?: Dart | null; hand?: boolean; pad?: boolean }
+export interface Entry { d: Dart; i?: number; fix?: boolean; unread?: boolean; src?: Dart | null; hand?: boolean; pad?: boolean; /** Einstich laut Kameras */ xy?: XY }
 
 export interface BoardTurn {
   entries: Entry[];
@@ -72,8 +72,9 @@ export function applyState(t: BoardTurn, s: BoardState): 'none' | 'changed' | 'e
     const d = fromBoard(b), e = t.entries.find(x => x.i === i);
     if (e) {
       if (!b.corrected) e.src = d;
+      if (b.xy) e.xy = b.xy;
       if (!e.fix && (e.d !== (d ?? 'M') || !!e.unread !== (d === null))) { e.d = d ?? 'M'; e.unread = d === null; ch = true; }
-    } else if (t.entries.length < 3) { t.entries.push({ d: d ?? 'M', i, unread: d === null, src: b.corrected ? null : d }); ch = true; }
+    } else if (t.entries.length < 3) { t.entries.push({ d: d ?? 'M', i, unread: d === null, src: b.corrected ? null : d, ...(b.xy ? { xy: b.xy } : {}) }); ch = true; }
   });
   return ch ? 'changed' : 'none';
 }
@@ -93,6 +94,12 @@ export function recog(entries: Entry[]): Recog {
   return { n: xs.length, bad: xs.filter(e => e.hand || e.src !== e.d).length };
 }
 export const recogGame = (g: Game): Recog => recog(Object.values(g.reads ?? {}).flat());
+
+/** Einstiche einer Aufnahme für die Heatmap. Korrigierte Darts fallen heraus: dort haben die Kameras die falsche Stelle gesehen. */
+export function spotsOf(entries: Entry[] | undefined): (XY | null)[] | undefined {
+  const xs = (entries ?? []).map(e => (e.xy && e.src === e.d ? e.xy : null));
+  return xs.some(Boolean) ? xs : undefined;
+}
 
 /** Quote als Text; solange es Fehler gibt, wird nie auf 100 % aufgerundet */
 export function recogPct(r: Recog): { ok: string; bad: string } {

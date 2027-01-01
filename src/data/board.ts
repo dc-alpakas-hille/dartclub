@@ -99,6 +99,7 @@ function open() {
     try { m = JSON.parse(e.data as string); } catch { return; }
     if ((m as { type?: string } | null)?.type === 'THROW_DETECTED') return spot(m as unknown as Throw);
     if (m?.type !== 'state' || !Array.isArray(m.darts)) return;
+    for (const t of board.spots) if (t.visit === m.visit && m.darts[t.i]) m.darts[t.i].xy = [Math.round(t.x), Math.round(t.y)];
     wait = 2000; board.last = m;
     if (m.event === 'visit_complete' || m.event === 'manual_reset') { board.spots = []; loadPhoto(1500); }
     if (m.status !== 'stopped' && m.status !== 'connecting') startDone(false);

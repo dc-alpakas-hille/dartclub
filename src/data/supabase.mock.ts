@@ -149,6 +149,7 @@ class Query implements PromiseLike<any> {
   order(col: string, o?: { ascending?: boolean }) { this.ord = { col, asc: o?.ascending !== false }; return this; }
   range(a: number, b: number) { this.rng = [a, b]; return this; }
   eq(c: string, v: unknown) { this.filters.push(r => r[c] === v); return this; }
+  not(c: string, _is: 'is', _v: null) { this.filters.push(r => r[c] != null); return this; }
   gte(c: string, v: any) { this.filters.push(r => r[c] >= v); return this; }
   match(m: Row) { for (const [k, v] of Object.entries(m)) this.eq(k, v); return this; }
   single() { return this; }
